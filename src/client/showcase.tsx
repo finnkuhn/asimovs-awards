@@ -1,7 +1,7 @@
 // The full view: every project, and the form winners use to create their post.
 import './styles.css';
 import { navigateTo, showLoginPrompt, showToast } from '@devvit/web/client';
-import { StrictMode, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   MAX_BODY_LENGTH,
@@ -22,24 +22,21 @@ import { Byline, Icon, Pill, Nominate } from './ui';
 const start = takeStart();
 
 type Sort = 'random' | 'new' | 'top';
-type View = { page: 'list' } | { page: 'add' } | { page: 'entry'; id: string } | { page: 'publish'; win: WinView };
+type View = { page: 'list' } | { page: 'add' } | { page: 'entry'; id: string } | { page: 'publish'; win?: WinView };
 
 function App() {
   const { data, setData, change, reload, failed } = useShowcase();
   const [view, setView] = useState<View>(
-    document.body.dataset.page === 'add' ? { page: 'add' } : start?.page === 'entry' ? start : { page: 'list' }
+    document.body.dataset.page === 'add' ? { page: 'add' } : (start ?? { page: 'list' })
   );
-  const firstWin = data?.wins[0];
-  useLayoutEffect(() => {
-    if (start?.page === 'publish' && firstWin) setView({ page: 'publish', win: firstWin });
-    // Only when the data arrives
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data === null]);
   const [sort, setSort] = useState<Sort | null>(null);
   const [listScroll, setListScroll] = useState(0);
 
+  const firstView = useRef(view);
   useEffect(() => {
     window.scrollTo(0, view.page === 'list' ? listScroll : 0);
+    // Tell screen readers and keyboards that this is a new page
+    if (view !== firstView.current) document.querySelector('h1')?.focus({ preventScroll: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view]);
 
@@ -65,7 +62,9 @@ function App() {
       />
     );
   }
-  if (view.page === 'publish') return <Publish data={data} win={view.win} onBack={back} />;
+  const win = view.page === 'publish' ? (view.win ?? data.wins[0]) : undefined;
+  // The win is kept in the view, because it's gone from the data once the post was created
+  if (win) return <Publish data={data} win={win} onBack={back} onSubmit={() => setView({ page: 'publish', win })} />;
   const entry = view.page === 'entry' ? data.entries.find((e) => e.id === view.id) : undefined;
   if (entry) {
     return (
@@ -162,7 +161,7 @@ function List(props: {
     <main className="page">
       <header className="head">
         <div>
-          <h1>{open && round ? `Nominations close in ${timeLeft(round.endsAt)}` : 'Nominations are closed'}</h1>
+          <h1 tabIndex={-1}>{open && round ? `Nominations close in ${timeLeft(round.endsAt)}` : 'Nominations are closed'}</h1>
           <p className="weak">
             {!round
               ? 'The projects of this week are no longer stored.'
@@ -254,7 +253,7 @@ function Entry(props: {
           <Back onBack={props.onBack} />
           <Byline entry={entry} />
         </div>
-        <h1>{entry.title}</h1>
+        <h1 tabIndex={-1}>{entry.title}</h1>
         {entry.body && <Markdown text={entry.body} />}
         <Actions data={data} entry={entry} onChange={props.onChange} />
       </article>
@@ -306,7 +305,7 @@ function Add({ data, onBack, onAdded }: {
       <main className="page">
         <div className="entry-head">
           <Back onBack={onBack} />
-          <h1>Add project</h1>
+          <h1 tabIndex={-1}>Add project</h1>
         </div>
         <p>You can't add a project here right now.</p>
       </main>
@@ -331,7 +330,7 @@ function Add({ data, onBack, onAdded }: {
     <main className="page">
       <div className="entry-head">
         <Back onBack={onBack} />
-        <h1>Add project</h1>
+        <h1 tabIndex={-1}>Add project</h1>
       </div>
       <form
         className="form"
@@ -380,6 +379,7 @@ function Add({ data, onBack, onAdded }: {
         <p className="weak">
           This also posts your project as a comment below{data.username ? ` as u/${data.username}` : ''}. People can
           reply to it there and nominate it here.
+          {data.winnersPublishedByApp && ' If it wins, the app posts it for you and names you as the author.'}
         </p>
         <button type="submit" className="button primary" disabled={busy || !complete}>
           {busy ? 'Posting…' : 'Post project'}
@@ -389,7 +389,12 @@ function Add({ data, onBack, onAdded }: {
   );
 }
 
-function Publish({ data, win, onBack }: { data: InitResponse; win: WinView; onBack: () => void }) {
+function Publish({ data, win, onBack, onSubmit }: {
+  data: InitResponse;
+  win: WinView;
+  onBack: () => void;
+  onSubmit: () => void;
+}) {
   const [title, setTitle] = useState(win.title);
   const [body, setBody] = useState(win.body);
   const [busy, setBusy] = useState(false);
@@ -397,6 +402,7 @@ function Publish({ data, win, onBack }: { data: InitResponse; win: WinView; onBa
   const [error, setError] = useState<string | null>(null);
 
   const submit = async () => {
+    onSubmit();
     setBusy(true);
     setError(null);
     try {
@@ -413,8 +419,8 @@ function Publish({ data, win, onBack }: { data: InitResponse; win: WinView; onBa
   if (url) {
     return (
       <main className="page">
-        <h1>Your post is live</h1>
-        <p>Everyone in r/{data.subreddit} can see it now.</p>
+        <h1 tabIndex={-1}>Your post was created</h1>
+        <p>It's in r/{data.subreddit} now. If you can't find it there, a moderator has to approve it first.</p>
         <div className="buttons">
           <button type="button" className="button primary" onClick={() => navigateTo(url)}>
             Open post
@@ -428,7 +434,7 @@ function Publish({ data, win, onBack }: { data: InitResponse; win: WinView; onBa
     <main className="page">
       <div className="entry-head">
         <Back onBack={onBack} />
-        <h1>Create post</h1>
+        <h1 tabIndex={-1}>Create post</h1>
       </div>
       <p className="weak">
         Edit the text if you like. It will be posted in r/{data.subreddit} from your account, u/{data.username}.

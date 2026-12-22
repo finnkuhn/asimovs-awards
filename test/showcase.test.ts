@@ -8,7 +8,7 @@ import { endNow, tick } from '../src/server/core/rounds';
 import * as store from '../src/server/core/store';
 import { APP, fakeReddit, type FakeComment, type FakePost } from './fakeReddit';
 
-const settings = { onlyForm: false, minVotes: 2, winnerFlair: 'winner', postFlairs: 'New Project' };
+const settings = { onlyForm: false, minVotes: 2, postFlairs: 'New Project' };
 // The current user is "author", who posts the projects, or "voter"
 const asAuthor = createDevvitTest({ userId: 't2_author', username: 'author', settings });
 const asVoter = createDevvitTest({ userId: 't2_voter', username: 'voter', settings });
@@ -115,6 +115,37 @@ asAuthor('an interrupted start is finished without posting twice', async () => {
   expect(world.comments).toHaveLength(1);
 });
 
+asAuthor('a post that Reddit made despite an error is used instead of posting again', async () => {
+  const world = fakeReddit();
+  world.submitCustomPost.mockImplementationOnce((async (o: { title: string }) => {
+    world.addPost({ title: o.title, authorName: APP, removed: false, createdAt: new Date() });
+    throw new Error('500 Internal Server Error');
+  }) as never);
+  await tick(true).catch(() => {});
+  await tick(true);
+  expect(world.posts.size).toBe(1);
+  expect((await store.getCurrentRound())!.status).toBe('open');
+});
+
+asAuthor('it stops trying when nothing can be posted', async () => {
+  const world = fakeReddit();
+  world.submitCustomPost.mockRejectedValue(new Error('Posting is restricted') as never);
+  for (let i = 0; i < 30; i++) await tick(true).catch(() => {});
+  expect(world.submitCustomPost.mock.calls.length).toBeLessThanOrEqual(10);
+});
+
+asAuthor('a comment is never posted twice because of an error', async () => {
+  const { world } = await setUp();
+  world.sendPrivateMessage.mockRejectedValue(new Error('500 Internal Server Error') as never);
+  const { comment } = { comment: world.comments };
+  const c = world.addComment({ postId: comment[0]!.postId, parentId: comment[0]!.postId, body: template(), authorId: 't2_author', authorName: 'author' });
+  await trigger('comment-create', { comment: { id: c.id }, author: { name: 'author' } });
+  await vote(c.id, 2);
+  await toEnd();
+  await tick(false);
+  expect(world.sendPrivateMessage).toHaveBeenCalledTimes(1);
+});
+
 asAuthor('its posts are approved again after a bot or filter removes them, but not after a person does', async () => {
   const { world, threadId, auditor } = await setUp();
   const thread = world.posts.get(threadId)!;
@@ -143,20 +174,6 @@ asAuthor('a deleted megathread is replaced by a new one, without winners', async
   expect(round).toMatchObject({ id: 2, status: 'open' });
   expect(round.postId).not.toBe(threadId);
   expect(world.messages).toEqual([]);
-});
-
-asAuthor('rounds from when there were two posts are taken down', async () => {
-  const world = fakeReddit();
-  const [showcase, thread] = [world.addPost({ authorName: APP }), world.addPost({ authorName: APP })];
-  await redis.set('v2:current', '1');
-  await redis.hSet('v2:round:1', { status: 'open', postId: showcase.id, threadId: thread.id, startedAt: '1', endsAt: String(NOW * 2) });
-  await tick(true);
-  await tick(true);
-  expect(showcase.delete).toHaveBeenCalledTimes(1);
-  expect(thread.delete).toHaveBeenCalledTimes(1);
-  expect(await store.getCurrentRound()).toMatchObject({ id: 2, status: 'open' });
-  expect(world.posts.size).toBe(3);
-  expect(world.comments).toHaveLength(1); // no results in the old thread
 });
 
 // --- Projects from the megathread ---
@@ -331,6 +348,47 @@ asAuthor('flaired posts are removed and their author is asked', async () => {
   expect(repliesTo(post.id)).toHaveLength(1);
 });
 
+asAuthor('a moved post stays removed when the Auditor approves it, but not when a person does', async () => {
+  const { world, comment, repliesTo } = await setUp();
+  world.user.getModPermissionsForSubreddit = async () => ['all'];
+  // Removed by the Auditor until its author answers the AI question
+  const post = world.addPost({ body: template(), removed: true, removedBy: 'asimovs-auditor' });
+  await call('/internal/menu/offer', { targetId: post.id });
+  expect(post.remove).toHaveBeenCalledTimes(1);
+
+  const approve = (name: string, id: string = post.id) =>
+    trigger('mod-action', { action: 'approvelink', moderator: { name }, targetPost: { id } });
+  await approve('asimovs-auditor');
+  expect(world.remove).toHaveBeenCalledWith(post.id, false);
+
+  // Also once the project is in the megathread
+  await comment({ postId: post.id, parentId: repliesTo(post.id)[0]!.id, body: 'yes' });
+  expect((await init()).entries).toHaveLength(1);
+
+  world.remove.mockClear();
+  await approve('asimovs-auditor', world.addPost({}).id); // any other post
+  await approve('a-human');
+  await approve('asimovs-auditor'); // the person's decision stands
+  expect(world.remove).not.toHaveBeenCalled();
+});
+
+asAuthor("the Auditor's short removal message leads to an offer as well", async () => {
+  const { world, auditor, repliesTo } = await setUp();
+  const post = world.addPost({});
+  await auditor(post, 'Your post was removed because the project is too new to be posted on its own (see rule 6).');
+  expect(repliesTo(post.id)).toHaveLength(1);
+});
+
+asAuthor('posts by other bots are left alone', async () => {
+  const { world, auditor, repliesTo } = await setUp();
+  world.user.getModPermissionsForSubreddit = async () => ['all'];
+  const post = world.addPost({ authorName: 'Asimovs-Auditor', authorId: 't2_bot', removed: false });
+  await auditor(post);
+  await call('/internal/menu/offer', { targetId: post.id });
+  expect(repliesTo(post.id)).toEqual([]);
+  expect(post.remove).not.toHaveBeenCalled();
+});
+
 onlyComments('posts are ignored when only comments are allowed', async () => {
   const { world, auditor, repliesTo } = await setUp();
   const post = world.addPost({});
@@ -382,6 +440,16 @@ limited('people can nominate up to the limit, and get one back when a project is
   expect((await nominate(c)).status).toBe(200);
   await act('removecomment', b);
   expect((await nominate(a)).status).toBe(200);
+});
+
+limited('several nominations at once cannot slip past the limit', async () => {
+  const { comment } = await setUp();
+  const all = await Promise.all([1, 2, 3, 4, 5].map((n) => comment({
+    body: template(`P${n}`, `https://github.com/a/p${n}`), authorId: `t2_p${n}`, authorName: `p${n}`,
+  })));
+  await Promise.all(all.map((c) => call(`/api/entries/${c.id}/vote`, { on: true })));
+  const total = (await init()).entries.reduce((n, e) => n + e.votes!, 0);
+  expect(total).toBeLessThanOrEqual(2);
 });
 
 asVoter('new accounts cannot vote, and strangers cannot touch a project', async () => {
@@ -441,17 +509,39 @@ withForm('before approval by Reddit the app posts it and names the author', asyn
 });
 
 withForm('the form checks what it gets', async () => {
-  const { world } = await setUp();
+  await setUp();
   expect((await add(['Stash', 'soon', 'x', 'y', 'z'])).data.error).toContain('Repo/Website Link');
   expect((await add('nonsense')).data.error).toContain('Project Name');
   expect((await add(['A', 'https://a.b/c', 'x'.repeat(9_600), 'y', 'z'])).data.error).toContain('too long');
   expect((await add(ANSWERS)).status).toBe(200);
   expect((await add(ANSWERS)).data.error).toContain('already in');
-  world.banned.push('author');
-  expect((await add(['B', 'https://a.b/c', 'x', 'y', 'z'])).data.error).toContain("can't post");
   await toEnd();
   expect((await add(['B', 'https://a.b/c', 'x', 'y', 'z'])).data.error).toContain('week is over');
   expect((await init()).entries).toHaveLength(1);
+});
+
+withForm('banned users cannot add, nominate or publish', async () => {
+  const { world, comment } = await setUp();
+  const other = await comment({ parentId: 't1_none', authorId: 't2_x', authorName: 'x' });
+  world.banned.push('author');
+  for (const [path, body] of [
+    ['/api/entries', { answers: ANSWERS }],
+    [`/api/entries/${other.id}/vote`, { on: true }],
+    [`/api/entries/${other.id}/publish`, { title: 'x', body: 'y' }],
+  ] as const) {
+    expect((await call(path, body)).data.error).toContain('banned');
+  }
+});
+
+withForm('deleting a removed comment does not clear the way to add the project again', async () => {
+  const { world, act } = await setUp();
+  const { data } = await add(ANSWERS);
+  const c = world.comments.find((x) => x.id === data.id)!;
+  await act('removecomment', c);
+  await c.delete();
+  await trigger('comment-delete', { commentId: c.id, source: 1 });
+  expect((await add(ANSWERS)).data.error).toContain('was removed');
+  expect((await add(['Other', 'https://a.b/c', 'x', 'y', 'z'])).status).toBe(200);
 });
 
 withForm('a project held by a filter waits for a moderator', async () => {
@@ -584,6 +674,36 @@ asAuthor('the top 3 win, get a message, and the author can publish once', async 
   expect(await state(late.id)).toBeUndefined();
   expect(world.comments.find((c) => c.parentId === late.id)!.body).toContain('current megathread');
 });
+
+for (const [edited, byUser] of [[false, false], [false, true], [true, true], [true, false]] as const) {
+  asAuthor(`a winner's post works ${edited ? 'with an edited text' : 'as nominated'}, from ${byUser ? "the author's" : "the app's"} account`, async () => {
+    const { world, comment } = await setUp();
+    const c = await comment({ body: template(`W${edited}`, `https://github.com/a/w${edited}`) });
+    await vote(c.id, 3);
+    await toEnd();
+    await tick(false);
+    const win = (await init()).wins.find((w) => w.entryId === c.id)!;
+    if (byUser) world.nextPost.authorName = 'author';
+    const body = edited ? `${win.body}\n\nMore text` : win.body;
+    expect((await call<PublishResponse>(`/api/entries/${c.id}/publish`, { title: win.title, body })).status).toBe(200);
+    const post = [...world.posts.values()].at(-1)!;
+
+    expect(post.runAs).toBe('USER');
+    expect(world.setPostFlair).toHaveBeenLastCalledWith(expect.objectContaining({ postId: post.id, flairTemplateId: 'flair-1' }));
+    expect(post.body.startsWith('*Posted for u/author')).toBe(!byUser);
+    expect(post.body).toContain(`https://github.com/a/w${edited}`);
+    expect(world.comments.at(-1)).toMatchObject({ parentId: post.id });
+    expect(post.approve).toHaveBeenCalledTimes(edited ? 0 : 1);
+
+    // AutoModerator catches it, and later the Auditor
+    Object.assign(post, { removed: true, removedBy: 'AutoModerator', removedByCategory: 'automod_filtered' });
+    await tick(false);
+    expect(post.removed).toBe(edited);
+    Object.assign(post, { removed: true, removedBy: 'asimovs-auditor', removedByCategory: 'moderator' });
+    await tick(false);
+    expect(post.removed).toBe(false);
+  });
+}
 
 asAuthor('offers to publish run out', async () => {
   const { round, comment } = await setUp();

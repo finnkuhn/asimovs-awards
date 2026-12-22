@@ -29,6 +29,9 @@ export function findProjectLink(url: string | undefined, body: string | undefine
 }
 
 const bareLink = (s: string) => unescape(s).toLowerCase().replace(/https?:\/\/(www\.)?/g, '');
+/** Something to recognize a project by */
+export const projectKey = (project: { link: string | null; title: string }) =>
+  project.link ? bareLink(trimLink(project.link)) : project.title.toLowerCase();
 export const sameLink = (a: string | null, b: string | null) =>
   a !== null && b !== null && bareLink(trimLink(a)) === bareLink(trimLink(b));
 export const mentionsLink = (text: string, link: string) => bareLink(text).includes(bareLink(trimLink(link)));

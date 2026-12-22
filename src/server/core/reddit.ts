@@ -1,6 +1,6 @@
 import { context, reddit, type Comment, type Post } from '@devvit/web/server';
 import { attempt, withRetry } from './retry';
-import type { T1, T3 } from './store';
+import { getFlag, setFlag, type T1, type T3 } from './store';
 
 export const isApp = (name: string | undefined) => name?.toLowerCase() === context.appSlug.toLowerCase();
 
@@ -20,6 +20,34 @@ export async function say(id: T1 | T3, text: string, how: { pin?: boolean; lock?
 
 export async function deleteComment(id: T1): Promise<void> {
   await attempt('delete comment', async () => (await reddit.getCommentById(id)).delete());
+}
+
+/** A ban has to count in the app as well, even where the app acts instead of the user */
+export async function isBanned(username: string): Promise<boolean> {
+  const known = await getFlag(`banned:${username}`);
+  if (known) return known === 'yes';
+  const bans = await withRetry('check ban', () =>
+    reddit.getBannedUsers({ subredditName: context.subredditName, username }).all()
+  );
+  await setFlag(`banned:${username}`, bans.length ? 'yes' : 'no', 10);
+  return bans.length > 0;
+}
+
+/** A post the app made but doesn't know about, because Reddit reported an error after creating it */
+export async function findLostPost(title: string, since: number): Promise<Post | undefined> {
+  try {
+    const posts = await reddit.getPostsByUser({ username: context.appSlug, sort: 'new', limit: 25 }).all();
+    return posts.find(
+      (p) =>
+        p.title === title &&
+        p.subredditName.toLowerCase() === context.subredditName.toLowerCase() &&
+        p.createdAt.getTime() >= since - 60_000 &&
+        !isGone(p)
+    );
+  } catch (error) {
+    console.error('[ERROR] Could not look for a lost post:', error);
+    return undefined;
+  }
 }
 
 export const isGone = (item: Post | Comment) =>
@@ -45,7 +73,9 @@ export async function findFlairId(flair: string): Promise<string | undefined> {
   if (!flair || /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(flair)) return flair || undefined;
   try {
     const templates = await withRetry('get flairs', () => reddit.getPostFlairTemplates(context.subredditName));
-    const found = templates.find((t) => t.text.trim().toLowerCase() === flair.toLowerCase());
+    // Phones and Macs like to turn ' into ’
+    const plain = (text: string) => text.trim().toLowerCase().replace(/[‘’]/g, "'");
+    const found = templates.find((t) => plain(t.text) === plain(flair));
     if (!found) console.warn(`[FLAIR] There is no post flair called "${flair}"`);
     return found?.id;
   } catch (error) {

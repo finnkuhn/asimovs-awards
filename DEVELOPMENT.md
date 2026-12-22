@@ -9,7 +9,7 @@ npm run dev      # playtest on a test subreddit
 
 The scripts call the tools by path instead of by name, because npm can't find them when a parent folder's name contains a colon.
 
-- `src/server/core`: the logic. `rounds.ts` is the weekly cycle, `projects.ts` how projects get in and out, `template.ts` how comments are read, `winners.ts` the reward, `store.ts` everything in Redis.
+- `src/server/core`: the logic. `rounds.ts` is the weekly cycle, `projects.ts` how projects get in and out, `detection.ts` and `repos.ts` how new projects are recognized, `template.ts` how comments are read, `winners.ts` the reward, `store.ts` everything in Redis.
 - `src/server/routes`: what Reddit and the web view call.
 - `src/client`: `preview` is the post in the feed, `showcase` the full view.
 
@@ -24,3 +24,7 @@ chrome --headless --hide-scrollbars --window-size=1280,640 --screenshot=docs/ban
 ```
 
 GitHub doesn't pick up a new social preview by itself. Upload it in the repository's settings, under "Social preview".
+
+## Catalog pictures
+
+The icon, tile, fallback picture and video for the app's catalog entry are in `docs/catalog`. They're all drawn by `art.html`; open it in a browser to see the video. `node docs/catalog/render.mjs` renders the files (on macOS, with Chrome and Xcode). Upload them on the app's page, under "Developer settings".

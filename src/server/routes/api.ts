@@ -16,7 +16,7 @@ import {
   type WinView,
 } from '../../shared/api';
 import { addFromForm, purgeEntry } from '../core/projects';
-import { commentUrl, postUrl } from '../core/reddit';
+import { commentUrl, isBanned, postUrl } from '../core/reddit';
 import { loadSettings, type Settings } from '../core/settings';
 import * as store from '../core/store';
 import type { Entry, Round } from '../core/store';
@@ -35,6 +35,15 @@ api.onError((error, c) => {
 function requireUser(): string {
   if (!context.userId) throw new UserError('Log in to Reddit to do that.');
   return context.userId;
+}
+
+/** For everything that shows up in the community */
+async function requireMember(): Promise<{ id: string; name: string }> {
+  const id = requireUser();
+  const name = context.username ?? (await reddit.getCurrentUsername());
+  if (!name) throw new UserError('Log in to Reddit to do that.');
+  if (await isBanned(name)) throw new UserError("You can't take part because you're banned from this community.");
+  return { id, name };
 }
 
 async function requireEntry(c: Context): Promise<{ entry: Entry; round: Round }> {
@@ -63,13 +72,18 @@ async function requireVoter(userId: string, config: Settings): Promise<void> {
   await store.setFlag(flag, '1', 24 * 60);
 }
 
-/** Projects that were taken out of the megathread don't use up a nomination */
-async function requireNominationsLeft(userId: string, entry: Entry, round: Round, config: Settings): Promise<void> {
-  if (!config.maxNominations) return;
+/**
+ * Nominate, then count: checking first would let several requests at once slip past the limit. Projects that were
+ * taken out of the megathread don't use up a nomination.
+ */
+async function nominate(userId: string, entry: Entry, round: Round, config: Settings): Promise<void> {
+  const before = await store.getMyVotes(round.id, userId);
+  await store.setVote(round.id, entry.id, userId, true);
+  if (!config.maxNominations || before.has(entry.id)) return;
   const mine = await store.getMyVotes(round.id, userId);
-  if (mine.has(entry.id)) return;
   const used = (await store.getEntries(round.id)).filter((e) => e.state === 'active' && mine.has(e.id)).length;
-  if (used < config.maxNominations) return;
+  if (used <= config.maxNominations) return;
+  await store.setVote(round.id, entry.id, userId, false);
   throw new UserError(
     config.maxNominations === 1
       ? 'You can only nominate one project a week. Take your nomination back first.'
@@ -154,29 +168,30 @@ api.get('/init', async (c) => {
 });
 
 api.post('/entries', async (c) => {
-  const id = requireUser();
-  const name = context.username;
+  const user = await requireMember();
   const round = await store.getCurrentRound();
-  if (!name || !round?.postId || !isOpen(round)) throw new UserError('This week is over. Open the current megathread instead.');
+  if (!round?.postId || !isOpen(round)) throw new UserError('This week is over. Open the current megathread instead.');
   const config = await loadSettings();
   if (!config.fromComments) throw new UserError('Projects can only be added as a post here.');
   const { answers } = await c.req.json<AddRequest>();
-  const entry = await addFromForm({ id, name }, answers, round, config);
+  const entry = await addFromForm(user, answers, round, config);
   return c.json<AddResponse>({ id: entry.id, waiting: entry.state !== 'active' });
 });
 
 api.post('/entries/:id/vote', async (c) => {
-  const userId = requireUser();
+  const { id: userId } = await requireMember();
   const { entry, round } = await requireEntry(c);
   const { on } = await c.req.json<VoteRequest>();
   if (typeof on !== 'boolean') throw new UserError('Please try again.');
   if (!isOpen(round)) throw new UserError('Nominations for this week are closed.');
   if (entry.authorId === userId) throw new UserError("You can't nominate your own project.");
   const config = await loadSettings();
-  if (on) await requireVoter(userId, config);
-  if (on) await requireNominationsLeft(userId, entry, round, config);
-
-  await store.setVote(round.id, entry.id, userId, on);
+  if (on) {
+    await requireVoter(userId, config);
+    await nominate(userId, entry, round, config);
+  } else {
+    await store.setVote(round.id, entry.id, userId, false);
+  }
   const votes = config.showVotes ? ((await store.getVotes(round.id)).get(entry.id) ?? 0) : null;
   return c.json<VoteResponse>({ voted: on, votes });
 });
@@ -191,7 +206,7 @@ api.post('/entries/:id/withdraw', async (c) => {
 });
 
 api.post('/entries/:id/publish', async (c) => {
-  const userId = requireUser();
+  const { id: userId } = await requireMember();
   const { entry, round } = await requireEntry(c);
   if (entry.authorId !== userId) throw new UserError('This is not your project.');
   const win = (await store.getWins(userId)).find((w) => w.entryId === entry.id);

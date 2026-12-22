@@ -4,7 +4,7 @@ import { navigateTo } from '@devvit/web/client';
 import type { ReactNode } from 'react';
 
 const INLINE =
-  /`([^`\n]+)`|!?\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)[^)\n]*\)|(https?:\/\/[^\s<>)\]]*[^\s<>)\].,;:!?'"*_])|\*\*(.+?)\*\*|~~(.+?)~~|\*([^*\n]+)\*|\\([^a-zA-Z0-9\s])/;
+  /`([^`\n]+)`|!?\[([^[\]\n]{1,500})\]\((https?:\/\/[^\s)]{1,2000})[^)\n]{0,500}\)|(https?:\/\/[^\s<>)\]]*[^\s<>)\].,;:!?'"*_])|\*\*(.+?)\*\*|~~(.+?)~~|\*([^*\n]+)\*|\\([^a-zA-Z0-9\s])/;
 
 function Link({ href, children }: { href: string; children: ReactNode }) {
   return (
@@ -46,16 +46,8 @@ const ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/;
 
 function block(text: string, key: number): ReactNode {
   const lines = text.split('\n');
-  const heading = /^#{1,6}\s+(.*)/.exec(text);
-  if (heading) {
-    const rest = lines.slice(1).join('\n').trim();
-    return (
-      <div key={key}>
-        <h3>{inline(heading[1]!.split('\n')[0]!)}</h3>
-        {rest && block(rest, 0)}
-      </div>
-    );
-  }
+  const heading = /^#{1,6}\s+(.*)$/.exec(text);
+  if (heading) return <h3 key={key}>{inline(heading[1]!)}</h3>;
   if (/^(-{3,}|\*{3,}|_{3,})$/.test(text.trim())) return <hr key={key} />;
   if (lines.every((l) => l.startsWith('>'))) {
     return <blockquote key={key}>{inline(lines.map((l) => l.replace(/^>\s?/, '')).join('\n'))}</blockquote>;
@@ -92,7 +84,7 @@ export function Markdown({ text }: { text: string }) {
           <pre key={i}>{part}</pre>
         ) : (
           <div key={i}>
-            {part.split(/\n\s*\n/).filter((p) => p.trim()).map((p, j) => block(p.replace(/^\n+|\s+$/g, ''), j))}
+            {part.replace(/^#{1,6}\s.*$/gm, '\n$&\n').split(/\n\s*\n/).filter((p) => p.trim()).map((p, j) => block(p.replace(/^\n+|\s+$/g, ''), j))}
           </div>
         )
       )}

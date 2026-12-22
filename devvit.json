@@ -28,6 +28,14 @@
         "SUBMIT_POST",
         "SUBMIT_COMMENT"
       ]
+    },
+    "http": {
+      "enable": true,
+      "domains": [
+        "api.github.com",
+        "gitlab.com",
+        "codeberg.org"
+      ]
     }
   },
   "triggers": {
@@ -39,7 +47,8 @@
     "onCommentDelete": "/internal/triggers/comment-delete",
     "onPostSubmit": "/internal/triggers/post-submit",
     "onPostDelete": "/internal/triggers/post-delete",
-    "onModAction": "/internal/triggers/mod-action"
+    "onModAction": "/internal/triggers/mod-action",
+    "onPostUpdate": "/internal/triggers/post-update"
   },
   "scheduler": {
     "tasks": {
@@ -200,8 +209,37 @@
       },
       "posts": {
         "type": "group",
-        "label": "Finding new posts",
+        "label": "Finding new projects",
         "fields": {
+          "checkRepos": {
+            "type": "boolean",
+            "label": "Check the age of linked repositories",
+            "helpText": "Works with public repositories on GitHub, GitLab and Codeberg.",
+            "defaultValue": true
+          },
+          "minRepoMonths": {
+            "type": "number",
+            "label": "Projects are new for this many months",
+            "defaultValue": 3
+          },
+          "newProjectText": {
+            "type": "paragraph",
+            "label": "Why the post was removed",
+            "helpText": "The start of the comment on the removed post. The offer to move it follows. You can use {months} and {subreddit}.",
+            "defaultValue": "Your post was removed because projects younger than {months} months belong in the weekly megathread."
+          },
+          "removalReason": {
+            "type": "string",
+            "label": "Removal reason (title or ID)",
+            "helpText": "One of your subreddit's removal reasons, for the moderation log. Leave empty for just a mod note.",
+            "defaultValue": ""
+          },
+          "postFlairs": {
+            "type": "string",
+            "label": "Post flairs",
+            "helpText": "New posts with one of these flairs are removed, and the app offers their author to move them. Separate them with commas.",
+            "defaultValue": ""
+          },
           "botAccounts": {
             "type": "string",
             "label": "Other moderation bots",
@@ -212,15 +250,10 @@
             "type": "paragraph",
             "label": "Phrases in their comments",
             "helpText": "One per line. When one of these bots removes a post with a comment that contains a phrase, the app offers its author to move it.",
-            "defaultValue": "New Project Megathread"
-          },
-          "postFlairs": {
-            "type": "string",
-            "label": "Post flairs",
-            "helpText": "New posts with one of these flairs are removed, and the app offers their author to move them. Separate them with commas.",
-            "defaultValue": ""
+            "defaultValue": "the project is too new\nNew Project Megathread"
           }
-        }
+        },
+        "helpText": "How the app recognizes posts about new projects. It removes them and offers their authors to move them to the megathread."
       },
       "megathread": {
         "type": "group",
@@ -235,14 +268,14 @@
           "threadText": {
             "type": "paragraph",
             "label": "Pinned comment",
-            "helpText": "Pinned and locked under the post. {howto} says how to add a project, and {projects} how many people can nominate. You can also use {template}, {day}, {date}, {count} and {subreddit}. Changes show up within a few minutes.",
-            "defaultValue": "This is the place for new projects (younger than three months).\n\n* **Add yours:** {howto}\n* **Nominate** {projects} in the post above. Every {day}, the top {count} get their own post. Upvotes on comments don't count.\n* **Discuss** a project by replying to its comment.\n\n[Past megathreads](https://www.reddit.com/r/{subreddit}/search/?q=%22New%20Project%20Megathread%20-%22&type=posts&sort=new) | Please keep our rules on self-promotion in mind.",
+            "helpText": "Pinned and locked under the post. {howto} says how to add a project, and {projects} how many people can nominate. You can also use {what}, {template}, {day}, {date}, {count} and {subreddit}. Changes show up within a few minutes.",
+            "defaultValue": "This is the place for {what}.\n\n* **Add yours:** {howto}\n* **Nominate** {projects} in the post above. Every {day}, the top {count} get their own post. Upvotes on comments don't count.\n* **Discuss** a project by replying to its comment.\n\n[Past megathreads](https://www.reddit.com/r/{subreddit}/search/?q=%22New%20Project%20Megathread%20-%22&type=posts&sort=new) | Please keep our rules on self-promotion in mind.",
             "validationEndpoint": "/internal/settings/thread-text"
           },
           "threadFlair": {
             "type": "string",
-            "label": "Flair",
-            "helpText": "The name of a post flair. Ignored if there is no such flair.",
+            "label": "Flair (name or ID)",
+            "helpText": "The post flair for the megathread. Ignored if there is no such flair.",
             "defaultValue": "New Project Megathread"
           }
         }
@@ -310,9 +343,9 @@
           },
           "winnerFlair": {
             "type": "string",
-            "label": "Flair",
-            "helpText": "The name of a post flair. Leave empty for none.",
-            "defaultValue": ""
+            "label": "Flair (name or ID)",
+            "helpText": "The post flair for winners' posts. Make it mod-only, since other bots can be told to leave posts with it alone. Ignored if there is no such flair.",
+            "defaultValue": "Asimov's Apps"
           },
           "winnerMessage": {
             "type": "paragraph",
@@ -330,5 +363,8 @@
   "scripts": {
     "dev": "node node_modules/vite/bin/vite.js build --watch",
     "build": "node node_modules/vite/bin/vite.js build"
+  },
+  "marketingAssets": {
+    "icon": "docs/catalog/icon.png"
   }
 }

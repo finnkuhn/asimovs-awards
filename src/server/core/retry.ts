@@ -16,10 +16,13 @@ export async function withRetry<T>(label: string, fn: () => Promise<T>, attempts
   }
 }
 
-/** Do something that may fail without stopping what comes after it */
-export async function attempt(label: string, fn: () => Promise<unknown>): Promise<boolean> {
+/** Do something that may fail without stopping what comes after it. Retries, so only for what's safe to repeat. */
+export const attempt = (label: string, fn: () => Promise<unknown>) => tryOnce(label, () => withRetry(label, fn));
+
+/** The same without retrying, for everything that creates a post, a comment or a message */
+export async function tryOnce(label: string, fn: () => Promise<unknown>): Promise<boolean> {
   try {
-    await withRetry(label, fn);
+    await fn();
     return true;
   } catch (error) {
     console.error(`[ERROR] ${label}:`, error);

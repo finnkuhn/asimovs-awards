@@ -6,9 +6,8 @@ import type {
   UiResponse,
 } from '@devvit/web/shared';
 import { Hono } from 'hono';
-import { offerToAdd } from '../core/projects';
+import { offerToAdd, takeDown } from '../core/projects';
 import { postUrl } from '../core/reddit';
-import { attempt } from '../core/retry';
 import { endNow, tick } from '../core/rounds';
 import { loadSettings } from '../core/settings';
 import * as store from '../core/store';
@@ -50,7 +49,7 @@ menu.post('/open', async (c) => {
   });
 });
 
-menu.post('/end', async (c) =>
+menu.post('/end', (c) =>
   c.json<UiResponse>({
     showForm: {
       name: 'endWeek',
@@ -78,10 +77,10 @@ menu.post('/offer', async (c) => {
   if (!(await isModerator())) return c.json<UiResponse>({ showToast: DENIED });
   const { targetId } = await c.req.json<MenuItemRequest>();
   const post = await reddit.getPostById(targetId as T3);
-  if (!(await offerToAdd(post, await loadSettings(), true))) {
-    return c.json<UiResponse>({ showToast: 'The author was already asked, or this post has no author to ask.' });
+  if (!(await offerToAdd(post, await loadSettings(), { byModerator: true }))) {
+    return c.json<UiResponse>({ showToast: "The author was already asked, or can't be asked because it's a bot or a deleted account." });
   }
-  if (!post.removed) await attempt('remove post', () => post.remove());
+  await takeDown(post);
   return c.json<UiResponse>({ showToast: 'Post removed. Its author was asked to move it to the megathread.' });
 });
 

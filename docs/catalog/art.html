@@ -1,0 +1,145 @@
+<!doctype html>
+<!-- Source of the pictures and the video for the app's catalog entry. See DEVELOPMENT.md for how to render them. -->
+<meta charset="utf-8" />
+<style>body { margin: 0; background: #222; } canvas { display: block; max-width: 100vw; }</style>
+<canvas id="c"></canvas>
+<script>
+const C = { bg: '#0b5d3b', bgLight: '#11704a', gold: '#ffc83d', goldDark: '#e39a12', face: '#12263a', eye: '#8dffcf', cream: '#fff6df', ink: '#12263a' };
+const canvas = document.getElementById('c');
+const g = canvas.getContext('2d');
+const clamp = (x) => Math.max(0, Math.min(1, x));
+const at = (t, from, to) => clamp((t - from) / (to - from));
+const ease = (x) => 1 - (1 - x) ** 3;
+const inOut = (x) => (x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2);
+const back = (x) => (x === 0 ? 0 : 1 + 2.7 * (x - 1) ** 3 + 1.7 * (x - 1) ** 2);
+const mix = (a, b, x) => a + (b - a) * x;
+const box = (x, y, w, h, r, color) => { g.fillStyle = color; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
+const dot = (x, y, r, color) => { g.fillStyle = color; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+const at2 = (x, y, s, turn, draw) => { g.save(); g.translate(x, y); g.rotate(turn); g.scale(s, s); draw(); g.restore(); };
+
+function background(w, h) {
+  g.fillStyle = C.bg; g.fillRect(0, 0, w, h);
+  g.fillStyle = C.bgLight;
+  const step = h / 5;
+  for (let i = -1; i < w / step + 1; i++) for (let j = 0; j < 5; j++) if ((i + j) % 2 === 0) g.fillRect((w % step) / 2 + i * step, j * step, step, step);
+}
+
+/** The mascot. Its feet are at 0,0 and it's about 300 high. */
+function robot({ blink = 0, look = 0, happy = 0 } = {}) {
+  box(-62, -26, 124, 26, 10, C.goldDark);
+  box(-17, -74, 34, 56, 6, C.goldDark);
+  g.lineWidth = 24; g.strokeStyle = C.goldDark; g.lineCap = 'round';
+  for (const side of [-1, 1]) {
+    g.beginPath(); g.moveTo(side * 86, -222);
+    g.bezierCurveTo(side * 164, -226, side * 154, -122, side * 66, -112); g.stroke();
+  }
+  g.fillStyle = C.goldDark; g.fillRect(-5, -296, 10, 44); dot(0, -300, 15, C.eye);
+  g.fillStyle = C.gold; g.beginPath(); g.moveTo(-104, -256); g.lineTo(104, -256);
+  g.bezierCurveTo(108, -130, 70, -66, 0, -64); g.bezierCurveTo(-70, -66, -108, -130, -104, -256); g.fill();
+  box(-116, -270, 232, 30, 15, '#ffdb7a');
+  box(-76, -222, 152, 84, 34, C.face);
+  for (const x of [-32, 32]) {
+    g.fillStyle = C.eye; g.strokeStyle = C.eye;
+    if (happy > 0.5) { g.lineWidth = 9; g.beginPath(); g.arc(x, -172, 15, Math.PI * 1.1, Math.PI * 1.9); g.stroke(); }
+    else { g.beginPath(); g.ellipse(x + look * 9, -181, 14, Math.max(2.5, 18 * (1 - blink)), 0, 0, 7); g.fill(); }
+  }
+}
+
+const ICONS = {
+  house: () => { g.beginPath(); g.moveTo(0, -46); g.lineTo(50, 0); g.lineTo(34, 0); g.lineTo(34, 42); g.lineTo(-34, 42); g.lineTo(-34, 0); g.lineTo(-50, 0); g.fill(); },
+  cloud: () => { dot(-24, 8, 26, g.fillStyle); dot(8, -10, 34, g.fillStyle); dot(34, 12, 22, g.fillStyle); g.fillRect(-26, 8, 60, 26); },
+  music: () => { dot(-22, 28, 17, g.fillStyle); dot(28, 18, 17, g.fillStyle); g.fillRect(-13, -36, 9, 64); g.fillRect(37, -46, 9, 64); g.beginPath(); g.moveTo(-13, -36); g.lineTo(46, -48); g.lineTo(46, -30); g.lineTo(-13, -18); g.fill(); },
+  chart: () => { g.fillRect(-42, 4, 22, 36); g.fillRect(-11, -20, 22, 60); g.fillRect(20, -42, 22, 82); },
+  book: () => { g.beginPath(); g.moveTo(-4, -30); g.quadraticCurveTo(-30, -44, -50, -34); g.lineTo(-50, 32); g.quadraticCurveTo(-30, 24, -4, 38); g.fill(); g.beginPath(); g.moveTo(4, -30); g.quadraticCurveTo(30, -44, 50, -34); g.lineTo(50, 32); g.quadraticCurveTo(30, 24, 4, 38); g.fill(); },
+  photo: () => { g.beginPath(); g.roundRect(-48, -30, 96, 66, 12); g.fill(); g.fillRect(-18, -42, 36, 16); const f = g.fillStyle; dot(0, 3, 21, C.cream); dot(0, 3, 12, f); },
+  leaf: () => { g.beginPath(); g.moveTo(-38, 40); g.bezierCurveTo(-52, -34, 6, -48, 44, -42); g.bezierCurveTo(48, 6, 26, 48, -24, 28); g.fill(); },
+};
+function card(color, icon) {
+  box(-92, -84, 184, 184, 42, '#0000002e');
+  box(-92, -92, 184, 184, 42, C.cream);
+  g.fillStyle = color; g.save(); g.scale(1.25, 1.25); ICONS[icon](); g.restore();
+}
+
+const CARDS = [ // x, y, color, icon, place
+  [560, 300, '#e4572e', 'music', 3], [960, 190, '#2f6fde', 'cloud', 0], [1360, 300, '#7a4fd0', 'photo', 1],
+  [400, 640, '#1f9d8b', 'leaf', 0], [1520, 640, '#d14b8f', 'chart', 0], [640, 880, '#2f6fde', 'house', 2], [1280, 880, '#c98a00', 'book', 0],
+];
+const STANDS = { 1: [960, 372], 2: [610, 250], 3: [1310, 176] };
+const VOTES = [2, 5, 0, 2, 5, 6, 2, 0, 5, 3, 2, 5, 4, 2]; // which card gets the next nomination
+const random = (i) => { const x = Math.sin(i * 127.1 + 11.7) * 43758.5; return x - Math.floor(x); };
+
+/** The video: projects get nominated, the best three climb the podium, and the mascot celebrates */
+function scene(t) {
+  const W = 1920, H = 1080;
+  background(W, H);
+  const go = (delay) => inOut(at(t, 3.3 + delay, 4.4 + delay));
+  for (const [place, [x, h]] of Object.entries(STANDS)) {
+    const up = back(at(t, 3.1 + place * 0.08, 3.9 + place * 0.08)) * h;
+    if (up <= 0) continue;
+    box(x - 170, H - up, 340, up + 40, 22, place === '1' ? C.gold : C.cream);
+    g.fillStyle = C.ink; g.font = '800 120px -apple-system, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(place, x, H - up + 92);
+  }
+  const landing = (i) => 0.75 + i * 0.155;
+  CARDS.forEach(([x, y, color, icon, place], i) => {
+    const hits = VOTES.map((v, n) => (v === i ? landing(n) : null)).filter((n) => n !== null && n <= t);
+    const since = hits.length ? t - hits.at(-1) : 9;
+    let s = 0.98 + hits.length * 0.035 + Math.max(0, 1 - since * 4) * 0.13;
+    let px = x, py = y + Math.sin(t * 1.7 + i * 1.3) * 9, turn = Math.sin(t * 1.3 + i) * 0.045;
+    if (place) {
+      const [sx, sh] = STANDS[place], k = go(place * 0.07);
+      px = mix(px, sx, k); py = mix(py, H - sh - 96, k) - Math.sin(k * Math.PI) * 120; turn *= 1 - k; s = mix(s, 1, k);
+    } else {
+      const k = ease(at(t, 3.1 + i * 0.05, 3.8 + i * 0.05));
+      px = mix(px, W / 2 + (x - W / 2) * 2.2, k); py = mix(py, H / 2 + (y - H / 2) * 2.4, k);
+    }
+    at2(px, py, s, turn, () => card(color, icon));
+  });
+  VOTES.forEach((v, i) => { // nominations are little stars that the mascot hands out
+    const k = at(t, landing(i) - 0.42, landing(i));
+    if (k <= 0 || k >= 1) return;
+    const [x, y] = CARDS[v];
+    at2(mix(960, x, k), mix(560, y, k) - Math.sin(k * Math.PI) * 110, 1, k * 5, star);
+  });
+  const jump = at(t, 4.0, 5.0), top = H - STANDS[1][1] - 188;
+  const y = mix(705, top, inOut(jump)) - Math.sin(jump * Math.PI) * 150;
+  const squash = Math.max(0, 1 - Math.abs(t - 5.08) * 7) * 0.13, cheer = t > 5.1 ? Math.abs(Math.sin((t - 5.1) * 4.2)) * 16 * clamp(7.6 - t) : 0;
+  const blink = [0.35, 2.9, 7.4].some((b) => Math.abs(t - b) < 0.09) ? 1 : 0;
+  const next = VOTES.findIndex((_, i) => landing(i) > t), look = t < 3 && next >= 0 ? Math.sign(CARDS[VOTES[next]][0] - 960) * 0.8 : 0;
+  at2(960, y - cheer, mix(1.12, 1, jump), 0, () => { g.scale(1 + squash, 1 - squash); robot({ blink, look, happy: t > 5.1 && t < 7.2 ? 1 : 0 }); });
+  for (let i = 0; i < 90 && t > 5.05; i++) {
+    const a = t - 5.05, dir = (random(i) - 0.5) * 2, x = 960 + dir * 1050 * ease(clamp(a / 1.1)) + Math.sin(a * 3 + i) * 14;
+    const yy = 420 - (260 + random(i + 200) * 330) * ease(clamp(a / 0.7)) + 210 * a * a * (0.55 + random(i + 400) * 0.6);
+    at2(x, yy, 1, a * 5 + i, () => box(-11, -7, 22, 14, 4, [C.gold, C.cream, C.eye, '#ff8f6b', '#8ab4ff'][i % 5]));
+  }
+}
+function star() {
+  g.fillStyle = C.gold; g.beginPath();
+  for (let i = 0; i < 10; i++) { const r = i % 2 ? 19 : 42, a = (i * Math.PI) / 5 - Math.PI / 2; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+  g.lineJoin = 'round'; g.fill();
+}
+
+const PICTURES = {
+  icon: [1024, 1024, () => { background(1024, 1024); at2(512, 880, 2.45, 0, () => robot()); }],
+  tile: [1760, 800, () => {
+    background(1760, 800);
+    [[270, 250, 'music', '#e4572e', -0.12], [560, 560, 'house', '#2f6fde', 0.08], [1490, 250, 'photo', '#7a4fd0', 0.12], [1210, 560, 'leaf', '#1f9d8b', -0.08], [200, 660, 'book', '#c98a00', 0.1], [1560, 670, 'chart', '#d14b8f', -0.1]]
+      .forEach(([x, y, icon, color, turn]) => at2(x, y, 1.2, turn, () => card(color, icon)));
+    at2(880, 740, 2.15, 0, () => robot({ happy: 1 }));
+  }],
+  fallback: [1920, 1080, () => scene(6.05)],
+};
+window.DURATION = 8; window.FPS = 30;
+window.draw = (name, t) => {
+  const [w, h, paint] = name === 'video' ? [1920, 1080, () => scene(t)] : PICTURES[name];
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  g.setTransform(1, 0, 0, 1, 0, 0); paint();
+};
+const query = new URLSearchParams(location.search);
+if (query.has('render')) (async () => {
+  const send = async (name, type) => fetch(`/${name}`, { method: 'POST', body: await new Promise((r) => canvas.toBlob(r, type, 0.95)) });
+  for (const name of Object.keys(PICTURES)) { draw(name); await send(`${name}.png`, 'image/png'); }
+  for (let i = 0; i < DURATION * FPS; i++) { draw('video', i / FPS); await send(`frames/${String(i).padStart(4, '0')}.jpg`, 'image/jpeg'); }
+  await fetch('/done', { method: 'POST' });
+})(); else (function play(ms) { draw('video', (ms / 1000) % DURATION); requestAnimationFrame(play); })(0);
+</script>

@@ -3,10 +3,10 @@
 // interrupted is finished by the next tick.
 import { context, reddit, type Post } from '@devvit/web/server';
 import { HOW_TO_COMMENT, HOW_TO_FORM, HOW_TO_POST } from './defaults';
-import { retireTwoPostRound } from './legacy';
+import { checkWaitingPosts } from './detection';
 import { addWaitingReplies, syncThread } from './projects';
-import { findFlairId, findPost, postUrl, say } from './reddit';
-import { attempt } from './retry';
+import { findFlairId, findLostPost, findPost, postUrl, say } from './reddit';
+import { attempt, tryOnce } from './retry';
 import { fill, loadSettings, type Settings } from './settings';
 import * as store from './store';
 import type { Round } from './store';
@@ -23,6 +23,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const placeholders = (round: Round, config: Settings) => ({
   date: formatDate(round.startedAt, config.timeZone),
   day: DAYS[config.day]!,
+  what: config.minRepoMonths ? `projects younger than ${plural(config.minRepoMonths, 'month')}` : 'new projects',
   count: config.winnerCount,
   subreddit: context.subredditName,
   template: renderTemplate(config.fields),
@@ -43,7 +44,8 @@ async function updateIntro(round: Round, config: Settings): Promise<void> {
   const text = introText(round, config);
   const intro = await store.getIntro(round.id);
   if (intro?.text === text) return;
-  await attempt('update pinned comment', async () => {
+  if (!intro && (await store.countUp(`intro:${round.id}`, 24)) > 5) return; // it may exist despite the errors
+  await tryOnce('update pinned comment', async () => {
     if (intro) await (await reddit.getCommentById(intro.id)).edit({ text });
     const id = intro?.id ?? (await say(postId, text, { pin: true, lock: true })).id;
     await store.setIntro(round.id, { id, text });
@@ -61,17 +63,24 @@ async function openRound(round: Round, config: Settings): Promise<Round> {
   await store.saveRound(round);
   await store.setCurrentRoundId(round.id);
   if (!round.postId) {
+    const title = fill(config.threadTitle, placeholders(round, config)).slice(0, 300);
+    const tries = await store.countUp(`open:${round.id}`, 24);
+    const lost = tries > 1 ? await findLostPost(title, round.startedAt) : undefined;
+    if (!lost && tries > 10) {
+      console.warn(`[ROUND ${round.id}] The megathread can't be posted. Trying again tomorrow.`);
+      return round;
+    }
     const flairId = await findFlairId(config.threadFlair);
-    const post = await reddit.submitCustomPost({
+    const post = lost ?? (await reddit.submitCustomPost({
       subredditName: context.subredditName,
-      title: fill(config.threadTitle, placeholders(round, config)).slice(0, 300),
+      title,
       entry: 'default',
       postData: { round: round.id },
       textFallback: {
         text: `All new projects of this week. Open this post in the Reddit app or on reddit.com to add yours and to nominate others. The top ${config.winnerCount} get their own post.`,
       },
       ...(flairId ? { flairId } : {}),
-    });
+    }));
     round.postId = post.id;
     await store.saveRound(round);
     await finishPost(post, config);
@@ -137,7 +146,7 @@ async function announce(round: Round, config: Settings, next?: Round): Promise<v
     ...(list.length ? [list.join('\n')] : [`No project reached the ${plural(config.minVotes, 'nomination')} needed to win.`]),
     ...(next?.postId ? [`Have a new project? Add it to the [current megathread](${postUrl(next.postId)}).`] : []),
   ].join('\n\n');
-  await attempt('announce results', () => say(postId, text, { pin: true, lock: true }));
+  await tryOnce('announce results', () => say(postId, text, { pin: true, lock: true }));
 }
 
 // --- Keeping things in order -----------------------------------------------------------------------
@@ -150,9 +159,10 @@ async function announce(round: Round, config: Settings, next?: Round): Promise<v
 export async function protectPost(post: Post, config: Settings): Promise<void> {
   if (!post.removed && !post.spam) return;
   const by = post.removedBy?.toLowerCase() ?? '';
-  const automatic =
-    [...config.botAccounts, 'automoderator', context.appSlug.toLowerCase()].includes(by) ||
-    ['reddit', 'automod_filtered'].includes(post.removedByCategory ?? '');
+  const byFilter = by === 'automoderator' || ['reddit', 'automod_filtered'].includes(post.removedByCategory ?? '');
+  const automatic = byFilter
+    ? !(await store.isEdited(post.id)) // what the author wrote themself has to pass the filters
+    : [...config.botAccounts, context.appSlug.toLowerCase()].includes(by);
   if (!automatic) return;
   if ((await store.countUp(`protect:${post.id}`, 24)) > 10) {
     console.warn(`[PROTECT] ${post.id} keeps getting removed (${by || post.removedByCategory}), leaving it alone`);
@@ -181,7 +191,6 @@ async function replaceMissingPost(round: Round, config: Settings): Promise<Round
 /** Runs every minute, and right after installing or updating. `full` also reads the whole megathread. */
 export async function tick(full: boolean): Promise<void> {
   await store.withLock('rounds', LOCK_SECONDS, async () => {
-    await attempt('retire old posts', retireTwoPostRound);
     const config = await loadSettings();
     let round = await store.getCurrentRound();
 
@@ -209,6 +218,7 @@ export async function tick(full: boolean): Promise<void> {
       await attempt('read megathread', () => syncThread(round!, config));
     }
     await addWaitingReplies(config);
+    await checkWaitingPosts(config);
   });
 }
 

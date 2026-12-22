@@ -1,7 +1,7 @@
 // The subreddit's settings, as declared in devvit.json, cleaned up and with fallbacks. They are read fresh for
 // every event, so a change applies right away.
 import { settings } from '@devvit/web/server';
-import { FIELDS, THREAD_TEXT, THREAD_TITLE, WINNER_MESSAGE } from './defaults';
+import { FIELDS, NEW_PROJECT_TEXT, REMOVAL_PHRASES, THREAD_TEXT, THREAD_TITLE, WINNER_MESSAGE } from './defaults';
 import { parseFields, type Field } from './template';
 import { isTimeZone } from './text';
 
@@ -20,6 +20,10 @@ export type Settings = {
   fields: Field[];
   maxPerAuthor: number;
   approveComments: boolean;
+  /** Posts linking to a repository younger than this are new projects. 0: don't check */
+  minRepoMonths: number;
+  removalReason: string;
+  newProjectText: string;
   postFlairs: string[];
   removalPhrases: string[];
   botAccounts: string[];
@@ -49,7 +53,7 @@ export function parseSettings(raw: Record<string, unknown>): Settings {
     return typeof value === 'string' && value.trim() ? value.trim() : fallback;
   };
   const bool = (key: string, fallback: boolean) =>
-    typeof raw[key] === 'boolean' ? (raw[key] as boolean) : fallback;
+    typeof raw[key] === 'boolean' ? (raw[key]) : fallback;
   // Select fields come back as an array
   const select = (key: string, fallback: string) => {
     const value = Array.isArray(raw[key]) ? (raw[key] as unknown[])[0] : raw[key];
@@ -57,7 +61,7 @@ export function parseSettings(raw: Record<string, unknown>): Settings {
   };
   // Unlike a message, a list may be emptied on purpose, so only a missing value gets the default
   const list = (key: string, separator: RegExp, fallback = '') =>
-    (typeof raw[key] === 'string' ? (raw[key] as string) : fallback)
+    (typeof raw[key] === 'string' ? (raw[key]) : fallback)
       .split(separator)
       .map((v) => v.trim().toLowerCase())
       .filter(Boolean);
@@ -81,8 +85,11 @@ export function parseSettings(raw: Record<string, unknown>): Settings {
     fields: fields.length ? fields : parseFields(FIELDS),
     maxPerAuthor: num('maxPerAuthor', 3, 1, 50),
     approveComments: bool('approveComments', true),
+    minRepoMonths: bool('checkRepos', true) ? num('minRepoMonths', 3, 0, 60) : 0,
+    removalReason: text('removalReason'),
+    newProjectText: text('newProjectText', NEW_PROJECT_TEXT),
     postFlairs: list('postFlairs', /[,\n]/),
-    removalPhrases: list('removalPhrases', /\n/, 'New Project Megathread'),
+    removalPhrases: list('removalPhrases', /\n/, REMOVAL_PHRASES),
     botAccounts: list('botAccounts', /[,\n]/, 'asimovs-auditor').map((n) => n.replace(/^\/?u\//, '')),
     pinThread: bool('pinThread', true),
     maxNominations: num('maxNominations', 0, 0, 1000),
@@ -93,7 +100,7 @@ export function parseSettings(raw: Record<string, unknown>): Settings {
     minVotes: num('minVotes', 3, 1, 1000),
     winnerMode: select('winnerMode', 'offer') === 'auto' ? 'auto' : 'offer',
     claimDays: num('claimDays', 7, 1, 30),
-    winnerFlair: text('winnerFlair'),
+    winnerFlair: text('winnerFlair', "Asimov's Apps"),
     winnerMessage: text('winnerMessage', WINNER_MESSAGE),
   };
 }

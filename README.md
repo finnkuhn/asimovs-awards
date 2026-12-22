@@ -6,6 +6,7 @@
 
 It's for communities that get more new projects than their feed can take, but don't want to bury them in a thread nobody opens.
 
+- **Keeps the feed clear.** Recognizes posts about new projects by the age of their repository, and offers their authors to move them.
 - **Runs by itself.** Posts and pins a new megathread every week, picks the winners and tells them.
 - **Easy to join.** A form asks the questions you choose. No template to copy.
 - **Fair.** Everyone sees the projects in a different order, and nobody can nominate their own.
@@ -16,7 +17,8 @@ It's for communities that get more new projects than their feed can take, but do
 
 1. **Turn off your old megathread** if AutoModerator posts one, or there will be two.
 2. **Install the app.** The first megathread is posted and pinned right away.
-3. **Open the app's settings** and adjust them to your community. The default texts, questions and time zone (Friday at midnight in Berlin) come from r/selfhosted. Changes to the pinned comment show up within a few minutes.
+3. **Create a mod-only post flair** for winners' posts called "Asimov's Apps", or enter the name or ID of another one in the settings. This is optional.
+4. **Open the app's settings** and adjust them to your community. The default questions, texts and time zone (Friday at midnight in Berlin) come from r/selfhosted, so check those first. If your community isn't about software, turn off "Check the age of linked repositories". Changes to the pinned comment show up within a few minutes.
 
 The settings also cover how many projects win, how many nominations they need, how many each person can give, minimum account age and karma, and post flairs.
 
@@ -69,13 +71,15 @@ These pictures show made-up projects.
 **Projects** get in in two ways. A setting allows either or both.
 
 - *The form in the app.* It asks the questions from the settings and posts the answers as a comment, from the author's account. Other top-level comments are removed, with a reply that points to the form. Replies are always allowed, and so are moderators' comments. If a setting allows it, people can also add a project by commenting with the filled-in template.
-- *A new post that was removed.* When a moderation bot removes a new project, the app offers the author to move it. Nothing happens unless the author agrees in a reply, which also asks for anything the template needs and the post doesn't say. The app then adds the project to the megathread as a comment that mentions the author. The post stays removed.
+- *A new post.* When someone posts about a new project, the app removes the post and offers the author to move it. Nothing is added unless the author agrees in a reply, which also asks for anything the form needs and the post doesn't say. The app then adds the project to the megathread as a comment that mentions the author. The post stays removed.
+
+**New projects** are recognized by their repository. If a post links to one on GitHub, GitLab or Codeberg that is younger than 3 months, it counts as new. The number of months can be changed, and the check can be turned off. Links added later by editing are checked as well. Other posts about new projects can be recognized by their flair, by what another moderation bot says, or moved by hand.
 
 **The comment decides.** If it's removed or held by a filter, the project isn't shown until a moderator approves it. Editing it updates the project, and deleting it takes the project out. Authors can also remove their project in the app, or by replying "remove" to its comment.
 
 **Nominating** happens only in the app, in the feed or in the full view. Upvotes on the comments don't count. Everyone sees the projects in a different order, so the first ones don't have an advantage. People can nominate as many projects as they like, or up to a number set by the moderators, but not their own. A minimum account age and karma can be set as well.
 
-**Winners** get a private message and can create their post from their own account, after editing it if they like. It must still link to the project people nominated. Alternatively, the app can publish the posts itself.
+**Winners** get a private message and can create their post from their own account, after editing it if they like. It must still link to the project people nominated. With the original text, the app approves the post right away. An edited text has to pass Reddit's filters and AutoModerator like any other post. Alternatively, the app can publish the posts itself.
 
 ## For moderators
 
@@ -93,7 +97,9 @@ If the megathread is removed or deleted, a new week starts with a new one, at mo
 
 If a bot named in the settings, AutoModerator or Reddit's filters remove the megathread or a winner's post, the app approves it again and removes the bot's comment. It never overrules a person.
 
-If one of your bots already removes new projects, enter its name and a phrase from its removal comment in the settings. The app then offers those authors to move their project to the megathread. This works with [Asimov's Auditor](https://github.com/finnkuhn/asimovs-auditor) out of the box, as long as its "Project too new" message contains `New Project Megathread`.
+The same goes for posts that were moved to the megathread: if one of these bots approves the original post, the app removes it again. If a person approves it, it stays.
+
+If another bot removes new projects for you, enter its name and a phrase from its removal comment in the settings. The app then makes its offer on those posts, too.
 
 ## What it does on behalf of users
 
@@ -101,7 +107,24 @@ The app comments or posts from someone's account only when they press the button
 
 ## Data
 
-The app stores each project (name, link, text, author), who nominated what, and which comments belong to a project. It doesn't send anything outside Reddit. A project is deleted when its author deletes the comment, the post it came from or their account. Everything else is deleted ten weeks after its week.
+The app stores each project (name, link, text, author), who nominated what, and which comments belong to a project. A project is deleted when its author deletes the comment, the post it came from or their account. Everything else is deleted ten weeks after its week.
+
+## Fetch Domains
+
+To find out how old a project is, the app asks the site that hosts its code. It only sends the name of the repository that a post links to, nothing about the user.
+
+- `api.github.com`: the creation date of repositories on GitHub
+- `gitlab.com`: the creation date of projects on GitLab
+- `codeberg.org`: the creation date of repositories on Codeberg
+
+## Terms and privacy
+
+- [Terms and conditions](https://github.com/finnkuhn/asimovs-awards/blob/main/TERMS.md)
+- [Privacy policy](https://github.com/finnkuhn/asimovs-awards/blob/main/PRIVACY.md)
+
+## Questions and problems
+
+Please report problems with the app [on GitHub](https://github.com/finnkuhn/asimovs-awards/issues), or send a message to u/FnnKnn. To report a project, report its comment as usual.
 
 ## Source code
 

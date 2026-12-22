@@ -11,8 +11,11 @@ export type FakeComment = ReturnType<typeof makeComment>;
 function makePost(fields: Record<string, unknown>) {
   const post = {
     id: 't3_x',
+    subredditName: 'testsub',
+    createdAt: new Date(),
     title: 'My project',
     body: 'Try it: https://github.com/someone/project',
+    bodyHtml: '',
     url: 'https://www.reddit.com/r/testsub/comments/x/',
     authorId: 't2_author',
     authorName: 'author',
@@ -31,6 +34,7 @@ function makePost(fields: Record<string, unknown>) {
     edit: vi.fn(async (o: { text: string }) => void (post.body = o.text)),
     delete: vi.fn(async () => void (post.authorName = '[deleted]')),
     setSuggestedCommentSort: vi.fn(async () => {}),
+    addRemovalNote: vi.fn(async () => {}),
   };
   return post;
 }
@@ -69,6 +73,8 @@ export function fakeReddit() {
   const moderators: string[] = [];
   /** Fields for the next comment that's submitted */
   const nextComment: Record<string, unknown> = {};
+  /** Fields for the next post that's submitted */
+  const nextPost: Record<string, unknown> = {};
   const messages: { to: string; subject: string; text: string }[] = [];
   let next = 1;
 
@@ -91,7 +97,9 @@ export function fakeReddit() {
   const submitPost = mock('submitPost', async (o: { title: string; text: string; runAs?: string }) =>
     addPost({
       title: o.title, body: o.text, runAs: o.runAs ?? 'APP', removed: false, removedByCategory: undefined,
-      ...(o.runAs === 'USER' ? {} : { authorId: 't2_app', authorName: APP }),
+      authorId: 't2_app',
+      authorName: APP,
+      ...Object.fromEntries(Object.entries(nextPost).map(([k, v]) => (delete nextPost[k], [k, v]))),
     })
   );
   mock('submitComment', async (o: { id: string; text: string; runAs?: string }) =>
@@ -115,13 +123,21 @@ export function fakeReddit() {
     // Reddit leaves deleted comments without replies out of the list
     all: async () => comments.filter((c) => c.parentId === o.postId && c.authorName !== '[deleted]'),
   }));
+  mock('getPostsByUser', () => ({ all: async () => [...posts.values()].filter((p) => p.authorName === APP) }));
+  const addModNote = mock('addModNote', async () => {});
+  mock('getSubredditRemovalReasons', async () => [{ id: 'reason-1', title: 'New project', message: '' }]);
   mock('getSnoovatarUrl', async () => undefined);
-  mock('getPostFlairTemplates', async () => [{ id: 'flair-1', text: 'Winner' }]);
+  mock('getPostFlairTemplates', async () => [{ id: 'flair-1', text: 'Asimov’s Apps' }]);
   const remove = mock('remove', async () => {});
   const setPostFlair = mock('setPostFlair', async () => {});
-  mock('sendPrivateMessage', async (m: (typeof messages)[number]) => void messages.push(m));
-  const user = { createdAt: new Date('2020-01-01'), linkKarma: 100, commentKarma: 100 };
+  const sendPrivateMessage = mock('sendPrivateMessage', async (m: (typeof messages)[number]) => void messages.push(m));
+  const user = {
+    createdAt: new Date('2020-01-01'),
+    linkKarma: 100,
+    commentKarma: 100,
+    getModPermissionsForSubreddit: async (): Promise<string[]> => [],
+  };
   mock('getCurrentUser', async () => user);
 
-  return { submitCustomPost, banned, moderators, nextComment, posts, comments, messages, user, addPost, addComment, submitPost, remove, setPostFlair };
+  return { addModNote, sendPrivateMessage, nextPost, submitCustomPost, banned, moderators, nextComment, posts, comments, messages, user, addPost, addComment, submitPost, remove, setPostFlair };
 }

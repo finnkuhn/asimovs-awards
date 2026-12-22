@@ -7,10 +7,12 @@ import type {
   OnModActionRequest,
   OnPostDeleteRequest,
   OnPostSubmitRequest,
+  OnPostUpdateRequest,
   TriggerResponse,
 } from '@devvit/web/shared';
 import { Hono } from 'hono';
-import { handleComment, handleCommentGone, offerToAdd, purgeEntry } from '../core/projects';
+import { checkPost } from '../core/detection';
+import { handleComment, handleCommentGone, keepDown, offerToAdd, purgeEntry, takeDown } from '../core/projects';
 import { isApp } from '../core/reddit';
 import { attempt, withRetry } from '../core/retry';
 import { protectPost, tick } from '../core/rounds';
@@ -70,18 +72,33 @@ triggers.post('/comment-submit', async (c) => {
   return c.json<TriggerResponse>({ status: 'ok' });
 });
 
-/** Posts with one of the chosen flairs, for subreddits without a bot that removes projects */
+/** Posts by other apps are none of this app's business */
+const isAppAccount = (type: unknown) => type === 3 || type === 'ACCOUNT_TYPE_APP';
+
+/** New projects, recognized by a flair or by the age of their repository */
 triggers.post('/post-submit', async (c) => {
   const { post, author } = await c.req.json<OnPostSubmitRequest>();
   if (!post || isApp(author?.name)) return c.json<TriggerResponse>({ status: 'ok' });
+  if (isAppAccount(author?.accountType)) return c.json<TriggerResponse>({ status: 'ok' });
   const config = await loadSettings();
-  const flair = post.linkFlair?.text?.trim().toLowerCase();
-  if (!config.fromPosts || !flair || !config.postFlairs.includes(flair)) {
-    return c.json<TriggerResponse>({ status: 'ok' });
-  }
   const full = await getPost(post.id);
-  // Only take the post down if the author was told about the megathread
-  if (await offerToAdd(full, config)) await attempt('remove post', () => full.remove());
+  const flair = post.linkFlair?.text?.trim().toLowerCase();
+  if (flair && config.postFlairs.includes(flair)) {
+    // Only take the post down if the author was told about the megathread
+    if (await offerToAdd(full, config)) await takeDown(full);
+  } else {
+    await checkPost(full, config);
+  }
+  return c.json<TriggerResponse>({ status: 'ok' });
+});
+
+/** A link to a new project can also be added later */
+triggers.post('/post-update', async (c) => {
+  const { post, author, previousBody } = await c.req.json<OnPostUpdateRequest>();
+  if (!post || isApp(author?.name) || isAppAccount(author?.accountType)) return c.json<TriggerResponse>({ status: 'ok' });
+  if ((post.selftext ?? '') !== (previousBody ?? '')) {
+    await checkPost(await getPost(post.id), await loadSettings(), previousBody ?? '');
+  }
   return c.json<TriggerResponse>({ status: 'ok' });
 });
 
@@ -91,6 +108,14 @@ triggers.post('/mod-action', async (c) => {
 
   if ((action === 'removelink' || action === 'spamlink') && targetPost?.id && (await store.isOwnPost(targetPost.id))) {
     await protectPost(await getPost(targetPost.id), await loadSettings());
+  }
+  if (action === 'approvelink' && targetPost?.id) {
+    const config = await loadSettings();
+    const byBot = config.botAccounts.includes(moderator?.name?.toLowerCase() ?? '');
+    if (await store.isMoved(targetPost.id)) await keepDown(targetPost.id as T3, byBot);
+    // The other bot may have removed the post before this app could check it, e.g. until its author answered a question
+    else if (byBot) await checkPost(await getPost(targetPost.id), config);
+    else await store.letStay(targetPost.id);
   }
   if (targetComment?.id && action === 'approvecomment') {
     await handleComment(await getComment(targetComment.id), undefined, true);
@@ -102,8 +127,8 @@ triggers.post('/mod-action', async (c) => {
 });
 
 // Removals by moderators also cause delete events. Those are handled above and can be undone.
-const byModerator = (source: unknown) =>
-  [undefined, '0', '3', 'UNKNOWN_EVENT_SOURCE', 'MODERATOR'].includes(source === undefined ? undefined : String(source));
+const MODERATOR_OR_UNKNOWN: unknown[] = [undefined, 0, 3, 'UNKNOWN_EVENT_SOURCE', 'MODERATOR'];
+const byModerator = (source: unknown) => MODERATOR_OR_UNKNOWN.includes(source);
 
 triggers.post('/comment-delete', async (c) => {
   const { commentId, source } = await c.req.json<OnCommentDeleteRequest>();

@@ -1,13 +1,13 @@
 // How projects get into the megathread: with the app's form, as a removed post whose author agreed to have it moved,
-// or, if the subreddit allows it, as a comment in the megathread. Either way there is one comment in the megathread per project, and that comment decides:
+// or, if the subreddit allows it, as a comment. Either way there is one comment per project, and that comment decides:
 // if it's removed the project is hidden, if it's approved the project is back, if it's deleted the project is gone.
 import { context, reddit, type Comment, type Post } from '@devvit/web/server';
 import { commentUrl, deleteComment, findPost, isApp, isGone, isHidden, postUrl, say } from './reddit';
 import { MAX_COMMENT_LENGTH } from '../../shared/api';
-import { attempt, withRetry } from './retry';
+import { attempt, tryOnce, withRetry } from './retry';
 import { loadSettings, type Settings } from './settings';
 import * as store from './store';
-import type { Entry, Round, T1 } from './store';
+import type { Entry, Round, T1, T3 } from './store';
 import {
   isLinkField,
   readSubmission,
@@ -16,7 +16,7 @@ import {
   toSubmission,
   type Submission,
 } from './template';
-import { escapeMarkdown, excerpt, findProjectLink, sameLink } from './text';
+import { escapeMarkdown, excerpt, findProjectLink, projectKey, sameLink } from './text';
 import { UserError } from './winners';
 
 // --- Comments in the megathread --------------------------------------------------------------------
@@ -127,7 +127,7 @@ export async function addFromForm(
 ): Promise<Entry> {
   const values = Array.isArray(input) ? input : [];
   const answers = new Map(
-    config.fields.map((field, i) => [field, typeof values[i] === 'string' ? (values[i] as string).trim() : ''])
+    config.fields.map((field, i) => [field, typeof values[i] === 'string' ? (values[i]).trim() : ''])
   );
   const project = toSubmission(answers, config.fields);
   if (project.missing.length) throw new UserError(`Please fill in: ${project.missing.join(', ')}.`);
@@ -137,8 +137,6 @@ export async function addFromForm(
   const entry = await store.withLock(`add:${user.id}`, 30, async () => {
     const conflict = await findConflict({ id: '', authorId: user.id }, project, round, config);
     if (conflict) throw new UserError(conflict);
-    const banned = await reddit.getBannedUsers({ subredditName: context.subredditName, username: user.name }).all();
-    if (banned.length) throw new UserError("You can't post in this community.");
 
     await store.markPosting(user.id);
     const comment = await reddit.submitComment({ id: round.postId!, text, runAs: 'USER' });
@@ -198,6 +196,9 @@ async function findConflict(
   round: Round,
   config: Settings
 ): Promise<string | undefined> {
+  if (comment.authorId && (await store.isRefused(round.id, comment.authorId, projectKey(project)))) {
+    return "This project was removed from this week's megathread, so it can't be added again. Please message the moderators if you think that's a mistake.";
+  }
   const own = (await store.getEntries(round.id)).filter(
     (e) => e.authorId === comment.authorId && e.id !== comment.id && (e.state === 'active' || e.state === 'removed')
   );
@@ -290,6 +291,7 @@ export async function setEntryState(entry: Entry, state: Entry['state']): Promis
 
 /** Forget a project whose author deleted it, or doesn't want it in the megathread anymore */
 export async function purgeEntry(entry: Entry): Promise<void> {
+  if (entry.state === 'removed') await store.refuse(entry.round, entry.authorId, projectKey(entry));
   await attempt('take down comment', async () => {
     const comment = await reddit.getCommentById(entry.id);
     if (!comment || isGone(comment)) return;
@@ -304,6 +306,28 @@ export async function purgeEntry(entry: Entry): Promise<void> {
 // --- Removed posts ---------------------------------------------------------------------------------
 
 const NEEDS_REVIEW = ['reddit', 'automod_filtered', 'content_takedown', 'anti_evil_ops', 'community_ops', 'copyright_takedown'];
+
+/** Take a post down for the megathread */
+export async function takeDown(post: Post): Promise<void> {
+  await store.markMoved(post.id);
+  // Also if it's removed already: another bot may have removed it only until its author answers a question, and
+  // would approve it then. Afterwards the removal is the app's, which other bots leave alone.
+  await attempt('remove post', () => post.remove());
+}
+
+/**
+ * Another bot approved a post that was moved to the megathread. Without this the project would be in both places.
+ * A person who approves it wants it back, so that's respected.
+ */
+export async function keepDown(postId: T3, byBot: boolean): Promise<void> {
+  if (!byBot) {
+    await store.letStay(postId);
+    return;
+  }
+  if ((await store.countUp(`keep-down:${postId}`, 24)) > 3) return; // don't fight another bot forever
+  await attempt('remove moved post again', () => reddit.remove(postId, false));
+  console.log(`[MOVED] Removed ${postId} again after another bot approved it`);
+}
 
 /** What the app already knows from a post, and what it has to ask the author */
 function readPost(post: Post, config: Settings, reply = ''): Submission {
@@ -333,8 +357,14 @@ const missingLines = (missing: string[], config: Settings) =>
   renderTemplate(config.fields.filter((f) => missing.includes(f.label)));
 
 /** Ask the author of a removed post whether the app may add their project. Nothing happens without their reply. */
-export async function offerToAdd(post: Post, config: Settings, byModerator = false): Promise<boolean> {
+export async function offerToAdd(
+  post: Post,
+  config: Settings,
+  { byModerator = false, reason = 'This looks like a new project.' } = {}
+): Promise<boolean> {
   if (!post.authorId || isGone(post) || isApp(post.authorName) || (await store.isOwnPost(post.id))) return false;
+  // Bots can't answer
+  if (['automoderator', ...config.botAccounts].includes(post.authorName.toLowerCase())) return false;
   // Posts held by Reddit's or AutoModerator's filters need a person first
   if (!byModerator && (post.spam || post.nsfw || NEEDS_REVIEW.includes(post.removedByCategory ?? ''))) return false;
   if (await store.getEntryBySource(post.id)) return false;
@@ -342,13 +372,17 @@ export async function offerToAdd(post: Post, config: Settings, byModerator = fal
 
   const round = await store.getCurrentRound();
   const thread = round?.postId ? `[megathread](${postUrl(round.postId)})` : 'megathread';
+  if (!config.fromPosts) {
+    await say(post.id, `${reason}\n\nTo add it to this week's ${thread}, open it and choose **Add project**.`);
+    return true;
+  }
   const { missing } = readPost(post, config);
   const answer = missing.length
     ? `To agree, reply to this comment and fill in:\n\n${missingLines(missing, config)}`
     : 'To agree, reply **yes** to this comment.';
   const comment = await say(
     post.id,
-    `This looks like a new project. I can add it to this week's ${thread} for you. People can nominate it, and the top ${config.winnerCount} get their own post.\n\n${answer}\n\nYou can take it out again at any time. If you don't want this, just ignore this comment.`
+    `${reason} I can add it to this week's ${thread} for you. People can nominate it, and the top ${config.winnerCount} get their own post.\n\n${answer}\n\nYou can take it out again at any time. If you don't want this, just ignore this comment.`
   );
   await store.saveOffer(comment.id, { postId: post.id, answers: '' });
   console.log(`[OFFER] Asked u/${post.authorName} about ${post.id}`);
@@ -426,7 +460,8 @@ async function addPost(post: Post, project: Submission, round: Round, config: Se
 
 export async function addWaitingReplies(config: Settings): Promise<void> {
   for (const id of await store.takeWaitingReplies()) {
-    await attempt('accept waiting offer', async () => handleComment(await reddit.getCommentById(id), config));
+    const done = await tryOnce('accept waiting offer', async () => handleComment(await reddit.getCommentById(id), config));
+    if (!done && (await store.countUp(`waiting:${id}`, 24)) <= 5) await store.addWaitingReply(id);
   }
 }
 
