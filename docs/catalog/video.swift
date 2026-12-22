@@ -1,4 +1,4 @@
-// Turns a folder of numbered pictures into an MP4 (H.264, 1920x1080, 30 frames per second)
+// Turns a folder of numbered pictures into an MP4 (H.264, 1440x960, 30 frames per second). Reddit accepts up to 3 MB.
 import AVFoundation
 import AppKit
 
@@ -7,12 +7,12 @@ let output = URL(fileURLWithPath: CommandLine.arguments[2])
 try? FileManager.default.removeItem(at: output)
 let files = try FileManager.default.contentsOfDirectory(at: frames, includingPropertiesForKeys: nil)
   .sorted { $0.lastPathComponent < $1.lastPathComponent }
-let (width, height) = (1920, 1080)
+let (width, height) = (1440, 960)
 let writer = try AVAssetWriter(outputURL: output, fileType: .mp4)
 writer.shouldOptimizeForNetworkUse = true
 let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
   AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
-  AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 5_000_000, AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel],
+  AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 2_200_000, AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel],
 ])
 let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
   kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
@@ -38,4 +38,5 @@ input.markAsFinished()
 let done = DispatchSemaphore(value: 0)
 writer.finishWriting { done.signal() }
 done.wait()
-print("\(files.count) frames, \(writer.status == .completed ? "done" : "failed: \(String(describing: writer.error))")")
+guard writer.status == .completed else { fatalError("Couldn't write the video: \(String(describing: writer.error))") }
+print("\(files.count) frames")

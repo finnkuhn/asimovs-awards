@@ -113,6 +113,8 @@ function scene(t) {
     at2(x, yy, 1, a * 5 + i, () => box(-11, -7, 22, 14, 4, [C.gold, C.cream, C.eye, '#ff8f6b', '#8ab4ff'][i % 5]));
   }
 }
+/** Reddit wants 3:2, 1000 to 1500 pixels wide. The scene is drawn larger, with nothing important at the sides. */
+function cropped(t) { g.scale(960 / 1080, 960 / 1080); g.translate(-150, 0); scene(t); }
 function star() {
   g.fillStyle = C.gold; g.beginPath();
   for (let i = 0; i < 10; i++) { const r = i % 2 ? 19 : 42, a = (i * Math.PI) / 5 - Math.PI / 2; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
@@ -127,11 +129,11 @@ const PICTURES = {
       .forEach(([x, y, icon, color, turn]) => at2(x, y, 1.2, turn, () => card(color, icon)));
     at2(880, 740, 2.15, 0, () => robot({ happy: 1 }));
   }],
-  fallback: [1920, 1080, () => scene(6.05)],
+  fallback: [1440, 960, () => cropped(6.05)],
 };
 window.DURATION = 8; window.FPS = 30;
 window.draw = (name, t) => {
-  const [w, h, paint] = name === 'video' ? [1920, 1080, () => scene(t)] : PICTURES[name];
+  const [w, h, paint] = name === 'video' ? [1440, 960, () => cropped(t)] : PICTURES[name];
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   g.setTransform(1, 0, 0, 1, 0, 0); paint();
 };

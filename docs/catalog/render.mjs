@@ -1,6 +1,6 @@
 // Renders art.html into icon.png, tile.png, fallback.png and featuring.mp4. Needs macOS with Chrome and Xcode's Swift.
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -27,8 +27,9 @@ server.listen(0, '127.0.0.1', () => {
 function finish() {
   chrome.kill();
   server.close();
-  execFile('swift', [path.join(here, 'video.swift'), path.join(temp, 'frames'), path.join(here, 'featuring.mp4')], (error, out, err) => {
+  execFile('swift', [path.join(here, 'video.swift'), path.join(temp, 'frames'), path.join(temp, 'featuring.mp4')], (error, out, err) => {
     console.log(error ? err : out.trim());
+    if (!error) copyFileSync(path.join(temp, 'featuring.mp4'), path.join(here, 'featuring.mp4'));
     rmSync(temp, { recursive: true, force: true, maxRetries: 5 });
     process.exit(error ? 1 : 0);
   });
