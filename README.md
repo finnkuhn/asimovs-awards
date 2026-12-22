@@ -1,14 +1,24 @@
 # Asimov's Awards
 
-A Reddit app for subreddits that don't want every new project as its own post, but don't want to bury them in an ordinary megathread either. Every week it posts a pinned **megathread that is an app**: people add their projects with a form and nominate others'. Every project also gets a comment below, where people discuss it.
+**A weekly megathread for new projects that people actually use.** Members add their projects with a short form and nominate the ones they like. At the end of the week, the top 3 earn their own post.
 
-At the end of the week, the top 3 get their own post.
+It's for communities that get more new projects than their feed can take, but don't want to bury them in a thread nobody opens.
 
-It was made for r/selfhosted, as a companion to [Asimov's Auditor](https://github.com/finnkuhn/asimovs-auditor). The default texts are for that subreddit, but everything can be changed in the settings.
+- **Runs by itself.** Posts and pins a new megathread every week, picks the winners and tells them.
+- **Easy to join.** A form asks the questions you choose. No template to copy.
+- **Fair.** Everyone sees the projects in a different order, and nobody can nominate their own.
+- **Made for discussion.** Every project gets a normal Reddit comment, so replies, reports and AutoModerator work as usual.
+- **You stay in control.** Remove a project's comment and the project is gone. Approve it and it's back.
+
+## Set it up
+
+1. **Turn off your old megathread** if AutoModerator posts one, or there will be two.
+2. **Install the app.** The first megathread is posted and pinned right away.
+3. **Open the app's settings** and adjust them to your community. The default texts, questions and time zone (Friday at midnight in Berlin) come from r/selfhosted. Changes to the pinned comment show up within a few minutes.
+
+The settings also cover how many projects win, how many nominations they need, how many each person can give, minimum account age and karma, and post flairs.
 
 ## How it works
-
-The megathread appears right after installing. A new one follows every week at the chosen time, by default Friday at midnight in Berlin. The old one is unpinned, and its winners are announced in a pinned comment. A post with an app has no text of its own, so the rules and explanations are in a pinned comment as well.
 
 **Projects** get in in two ways. A setting allows either or both.
 
@@ -33,31 +43,20 @@ The megathread appears right after installing. A new one follows every week at t
 
 If the megathread is removed or deleted, a new week starts with a new one, at most three times a day.
 
-### Other bots
+### Together with other bots
 
-Moderation bots treat the megathread and the winners' posts like any new post. If a bot named in the settings, AutoModerator or Reddit's filters remove one of them, the app approves it again and removes the bot's comment. It never overrules a person.
+If a bot named in the settings, AutoModerator or Reddit's filters remove the megathread or a winner's post, the app approves it again and removes the bot's comment. It never overrules a person.
 
-This is how it works together with Asimov's Auditor, without any changes to it. The Auditor's "Project too new" message has to contain one of the phrases in the settings, by default `New Project Megathread`.
+If one of your bots already removes new projects, enter its name and a phrase from its removal comment in the settings. The app then offers those authors to move their project to the megathread. This works with [Asimov's Auditor](https://github.com/finnkuhn/asimovs-auditor) out of the box, as long as its "Project too new" message contains `New Project Megathread`.
 
-Turn off a megathread that's scheduled with AutoModerator, or there will be two.
+## What it does on behalf of users
+
+The app comments or posts from someone's account only when they press the button for it: "Post project" in the form, or "Post" when a winner creates their post.
 
 ## Data
 
-The app stores each project (name, link, text, author), who nominated what, and which comments belong to a project. A project is deleted when its author deletes the comment, the post it came from or their account. Everything else is deleted ten weeks after its week.
+The app stores each project (name, link, text, author), who nominated what, and which comments belong to a project. It doesn't send anything outside Reddit. A project is deleted when its author deletes the comment, the post it came from or their account. Everything else is deleted ten weeks after its week.
 
-## Development
+## Source code
 
-```
-npm install
-npm run check    # types, tests, build
-npm run login    # once
-npm run dev      # playtest on a test subreddit
-```
-
-The scripts call the tools by path instead of by name, because npm can't find them when a parent folder's name contains a colon.
-
-- `src/server/core`: the logic. `rounds.ts` is the weekly cycle, `projects.ts` how projects get in and out, `template.ts` how comments are read, `winners.ts` the reward, `store.ts` everything in Redis.
-- `src/server/routes`: what Reddit and the web view call.
-- `src/client`: `preview` is the post in the feed, `showcase` the full view.
-
-Until Reddit has approved the app, projects and winners' posts only come from the author's account if that's the app's owner. For everyone else they come from the app's account, with the author's name in the text.
+The code is on [GitHub](https://github.com/finnkuhn/asimovs-awards). See [DEVELOPMENT.md](https://github.com/finnkuhn/asimovs-awards/blob/main/DEVELOPMENT.md) for how to work on it.
