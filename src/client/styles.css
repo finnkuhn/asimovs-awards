@@ -106,10 +106,6 @@ button {
   stroke-linejoin: round;
   stroke-linecap: round;
 }
-.icon.filled {
-  fill: currentColor;
-}
-
 /* The row of pills under a post */
 .pills,
 .buttons {

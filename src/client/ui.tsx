@@ -13,8 +13,8 @@ const PATHS = {
   trophy: 'M6 3h8v4.5a4 4 0 0 1-8 0V3ZM6 4.5H3.2c0 2.6 1 4 3 4.3M14 4.5h2.8c0 2.6-1 4-3 4.3M10 11.5V15M6.8 17h6.4',
 };
 
-export const Icon = ({ name, filled }: { name: keyof typeof PATHS; filled?: boolean }) => (
-  <svg className={filled ? 'icon filled' : 'icon'} viewBox="0 0 20 20" aria-hidden="true">
+export const Icon = ({ name }: { name: keyof typeof PATHS }) => (
+  <svg className="icon" viewBox="0 0 20 20" aria-hidden="true">
     <path d={PATHS[name]} />
   </svg>
 );
@@ -63,7 +63,7 @@ export function Nominate(props: {
       aria-label={`Nominate ${entry.title}${entry.votes === null ? '' : `, ${plural(entry.votes, 'nomination')}`}`}
       onClick={() => void toggle()}
     >
-      <Icon name="trophy" filled={entry.voted} />
+      <Icon name="trophy" />
       {entry.voted ? 'Nominated' : 'Nominate'}
       {entry.votes !== null && <span>{short(entry.votes)}</span>}
     </button>
