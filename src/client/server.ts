@@ -2,16 +2,19 @@ import { showToast } from '@devvit/web/client';
 import { useCallback, useEffect, useState } from 'react';
 import type { EntryView, ErrorResponse, InitResponse } from '../shared/api';
 
-const loadShowcase = async () => read<InitResponse>(await fetch('/api/init'));
+const loadShowcase = async (brief: boolean) => read<InitResponse>(await fetch(`/api/init${brief ? '?brief' : ''}`));
 
 /** The megathread's data. It's read again when people come back, usually from the comments. */
-export function useShowcase() {
+export function useShowcase(brief = false) {
   const [data, setData] = useState<InitResponse | null>(null);
   const [failed, setFailed] = useState(false);
-  const load = useCallback(() => loadShowcase().then(setData, () => setFailed(true)), []);
+  const load = useCallback(() => loadShowcase(brief).then(setData, () => setFailed(true)), [brief]);
   useEffect(() => {
+    let last = Date.now();
     const onReturn = () => {
-      if (document.visibilityState === 'visible') void load();
+      if (document.visibilityState !== 'visible' || Date.now() - last < 5000) return;
+      last = Date.now();
+      void load();
     };
     void load();
     document.addEventListener('visibilitychange', onReturn);

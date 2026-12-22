@@ -310,7 +310,9 @@ button {
   margin-top: auto;
 }
 .preview-card .button {
-  flex: 1 1 120px;
+  flex: 1 1 auto;
+  padding: 0 10px;
+  white-space: nowrap;
 }
 .win-note {
   color: var(--ink);

@@ -207,6 +207,14 @@ asAuthor('an incomplete one gets a single reply, which goes once it is fixed', a
   expect(await state(c.id)).toBe('incomplete');
 });
 
+asAuthor('the preview in the feed does not load the long texts', async () => {
+  const { comment } = await setUp();
+  await comment();
+  const [brief] = (await call<InitResponse>('/api/init?brief')).data.entries;
+  expect(brief).toMatchObject({ title: 'Stash', body: '', summary: '' });
+  expect((await init()).entries[0]!.body).toContain('Docker');
+});
+
 asAuthor('people chatting in the thread are left alone', async () => {
   const { comment, repliesTo } = await setUp();
   const c = await comment({ body: 'Great idea, thanks mods!' });

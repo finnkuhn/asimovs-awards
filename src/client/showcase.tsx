@@ -312,8 +312,25 @@ function Add({ data, onBack, onAdded }: {
     );
   }
 
+  // Asked first, since logging in reloads the page and would lose the answers
+  if (!data.username) {
+    return (
+      <main className="page">
+        <div className="entry-head">
+          <Back onBack={onBack} />
+          <h1 tabIndex={-1}>Add project</h1>
+        </div>
+        <p>You need a Reddit account to add a project.</p>
+        <div className="buttons">
+          <button type="button" className="button primary" onClick={() => showLoginPrompt()}>
+            Log in
+          </button>
+        </div>
+      </main>
+    );
+  }
+
   const submit = async () => {
-    if (!data.username) return showLoginPrompt();
     setBusy(true);
     setError(null);
     try {
@@ -377,7 +394,7 @@ function Add({ data, onBack, onAdded }: {
         })}
         {error && <p className="error" role="alert">{error}</p>}
         <p className="weak">
-          This also posts your project as a comment below{data.username ? ` as u/${data.username}` : ''}. People can
+          This also posts your project as a comment below as u/{data.username}. People can
           reply to it there and nominate it here.
           {data.winnersPublishedByApp && ' If it wins, the app posts it for you and names you as the author.'}
         </p>

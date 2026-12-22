@@ -1,6 +1,6 @@
 // The post as it appears in the feed. It must fit without scrolling. Reddit shows the title above it.
 import './styles.css';
-import { requestExpandedMode } from '@devvit/web/client';
+import { requestExpandedMode, showLoginPrompt } from '@devvit/web/client';
 import { StrictMode, type MouseEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { setStart, type Start } from './start';
@@ -13,7 +13,7 @@ function openShowcase(event: MouseEvent, start: Start | null) {
 }
 
 function Preview() {
-  const { data, change, failed } = useShowcase();
+  const { data, change, failed } = useShowcase(true);
 
   if (failed) return <p className="message">The projects couldn't load. Refresh the page to try again.</p>;
   if (!data) return <p className="message" role="status">Loading projects…</p>;
@@ -62,7 +62,7 @@ function Preview() {
             {win ? 'Create post' : entries.length > 0 ? `View ${plural(entries.length, 'project')}` : 'Open'}
           </button>
           {open && !win && (
-            <button type="button" className="button" onClick={(e) => requestExpandedMode(e.nativeEvent, 'add')}>
+            <button type="button" className="button" onClick={(e) => (data.username ? requestExpandedMode(e.nativeEvent, 'add') : showLoginPrompt())}>
               <Icon name="plus" />
               Add project
             </button>

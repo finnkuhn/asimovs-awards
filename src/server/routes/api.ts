@@ -111,6 +111,8 @@ async function getWinViews(userId: string): Promise<WinView[]> {
 
 api.get('/init', async (c) => {
   const { userId, postId } = context;
+  // The preview in the feed is loaded by everyone who scrolls past, so it doesn't get the long texts
+  const brief = c.req.query('brief') !== undefined;
   const [config, current] = await Promise.all([loadSettings(), store.getCurrentRound()]);
   // A post always shows its own round, so old posts turn into result pages
   const shown = Number((context.postData as { round?: number } | undefined)?.round ?? current?.id ?? 0);
@@ -132,8 +134,8 @@ api.get('/init', async (c) => {
         author: entry.author,
         avatar: entry.avatar,
         link: entry.link,
-        summary: entry.summary,
-        body: entry.body,
+        summary: brief ? '' : entry.summary,
+        body: brief ? '' : entry.body,
         addedAt: entry.addedAt,
         votes: countsVisible ? (votes.get(entry.id) ?? 0) : null,
         comments: entry.comments,
