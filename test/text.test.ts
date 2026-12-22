@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseSettings } from '../src/server/core/settings';
 import { escapeMarkdown, excerpt, findProjectLink, mentionsLink, nextRoundEnd, rankEntries } from '../src/server/core/text';
@@ -77,4 +78,12 @@ it('parseSettings cleans up values and falls back to defaults', () => {
     winnerCount: 10, minVotes: 3, endDay: 3, endHour: 0, name: 'New Project Showcase', winnerMode: 'offer',
     sourceAccounts: ['asimovs-auditor', 'someone'], sourcePhrases: ['new project megathread'],
   });
+});
+
+it('every page in devvit.json exists where Reddit looks for it', () => {
+  // The build puts src/client/<name>.html at the top of post.dir, and Reddit uses the entry as is
+  const { post } = JSON.parse(readFileSync('devvit.json', 'utf8'));
+  for (const { entry } of Object.values<{ entry: string }>(post.entrypoints)) {
+    expect(existsSync(`src/client/${entry}`), entry).toBe(true);
+  }
 });

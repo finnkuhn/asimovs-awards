@@ -17,6 +17,7 @@ const settings = {
 // The current user is "t2_author", the author of the fake posts, or "t2_voter"
 const asAuthor = createDevvitTest({ userId: 't2_author', username: 'author', settings });
 const asVoter = createDevvitTest({ userId: 't2_voter', username: 'voter', settings });
+const manual = createDevvitTest({ settings: { ...settings, autoStart: false } });
 const auto = createDevvitTest({ settings: { ...settings, winnerMode: ['auto'] } });
 
 afterEach(() => void vi.useRealTimers());
@@ -228,15 +229,40 @@ auto('in automatic mode the app publishes winners with credit', async () => {
   expect(world.messages).toEqual([]);
 });
 
-asAuthor('a round without entries is extended instead of reposted', async () => {
+asAuthor('a new post appears every week, even if nothing was submitted', async () => {
   const world = fakeReddit();
   await start();
-  const before = await toRoundEnd();
+  await toRoundEnd();
   await tick();
-  const after = (await store.getCurrentRound())!;
-  expect(after.id).toBe(1);
-  expect(after.endsAt).toBeGreaterThan(before.endsAt);
-  expect(world.posts.size).toBe(1);
+  expect((await store.getCurrentRound())!.id).toBe(2);
+  expect(world.posts.size).toBe(2);
+  expect(world.comments).toHaveLength(0);
+});
+
+asAuthor('the first round starts by itself at the scheduled time, then weekly', async () => {
+  const world = fakeReddit();
+  const titles = () => [...world.posts.values()].map((p) => p.title);
+  const tickAt = async (date: string) => {
+    vi.useFakeTimers({ now: Date.parse(date), toFake: ['Date'] });
+    await tick();
+  };
+  await tickAt('2026-12-15T12:00Z');
+  await tickAt('2026-12-17T22:55Z');
+  expect(titles()).toEqual([]);
+  await tickAt('2026-12-17T23:00Z');
+  await tickAt('2026-12-24T22:55Z');
+  expect(titles()).toEqual(['New Project Showcase - Week of 17 Dec 2026']);
+  await tickAt('2026-12-24T23:00Z');
+  expect(titles()).toHaveLength(2);
+  expect(titles()[1]).toBe('New Project Showcase - Week of 24 Dec 2026');
+});
+
+manual('it stays off when automatic start is turned off', async () => {
+  const world = fakeReddit();
+  await tick();
+  vi.useFakeTimers({ now: Date.now() + 8 * 86_400_000, toFake: ['Date'] });
+  await tick();
+  expect(world.posts.size).toBe(0);
 });
 
 asAuthor('an interrupted closing is finished by the next tick', async () => {

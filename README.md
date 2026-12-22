@@ -14,18 +14,18 @@ It was made for r/selfhosted, as a companion to [Asimov's Auditor](https://githu
    The author gets a comment with a link to the showcase.
 2. **People vote and comment**, in the feed or in the full view. Everyone sees the projects in a different order, so the first ones don't have an advantage. Each project has its own comment under the post, and the discussion is the replies to it. They are normal Reddit comments, so reports, AutoModerator and notifications work as usual.
 3. **The round ends** once a week. The winners are announced in the comments. Each winner gets a private message and can publish their post from their own account, after editing it if they like. It must still link to the project people voted for. Alternatively, the app can publish the winners' posts itself.
-4. **The next round starts** right away. Projects that came in during the last 24 hours join this one, so they have time to collect votes. If nothing was submitted, the current post simply stays open for another week.
+4. **The next round starts** at the same time, with a new post every week. Projects that came in during the last 24 hours join this one, so they have time to collect votes.
 
 ## For moderators
 
 | To do this | Use |
 | --- | --- |
-| Start the showcase | Subreddit menu: "Showcase: start or open" |
+| Start the showcase right away, or after stopping it | Subreddit menu: "Showcase: start or open" |
 | End a round early, or stop the showcase | Subreddit menu: "Showcase: end round now" |
 | Add a post by hand | Post menu: "Move to showcase" |
 | Take a project out of the showcase | Remove its comment under the showcase post. Approve the comment to bring it back. |
 
-Nothing is posted until you start the showcase. Everything else is in the app's settings: the day and hour rounds end, how many projects win, how many votes they need, who can vote, flairs and messages.
+After installing, the app posts the first showcase at the next scheduled time, by default Thursday at 23:00 UTC (Friday at midnight in Central European winter time). To have it right away, use "Showcase: start or open". Everything else is in the app's settings: automatic start, the day and hour of the weekly post, how many projects win, how many votes they need, who can vote, flairs and messages.
 
 ### Settings for r/selfhosted
 

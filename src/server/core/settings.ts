@@ -13,6 +13,7 @@ export const DEFAULT_TEXTS = {
 
 export type Settings = {
   name: string;
+  autoStart: boolean;
   endDay: number;
   endHour: number;
   lateHours: number;
@@ -57,12 +58,13 @@ export function parseSettings(raw: Record<string, unknown>): Settings {
     const value = Array.isArray(raw[key]) ? (raw[key] as unknown[])[0] : raw[key];
     return typeof value === 'string' && value ? value : fallback;
   };
-  const endDay = Number(select('endDay', '0'));
+  const endDay = Number(select('endDay', '4'));
 
   return {
     name: text('name', 'New Project Showcase'),
-    endDay: Number.isInteger(endDay) && endDay >= 0 && endDay <= 6 ? endDay : 0,
-    endHour: num('endHour', 18, 0, 23),
+    autoStart: bool('autoStart', true),
+    endDay: Number.isInteger(endDay) && endDay >= 0 && endDay <= 6 ? endDay : 4,
+    endHour: num('endHour', 23, 0, 23),
     lateHours: num('lateHours', 24, 0, 96),
     winnerCount: num('winnerCount', 3, 1, 10),
     minVotes: num('minVotes', 3, 1, 1000),

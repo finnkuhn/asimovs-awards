@@ -15,10 +15,15 @@ const endOf = (config: Settings, from: number) =>
 
 async function openRound(id: number, config: Settings): Promise<Round> {
   const now = Date.now();
-  const date = new Date(now).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
+  const date = new Date(now).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
   const post = await reddit.submitCustomPost({
     subredditName: context.subredditName,
-    title: `${config.name}: vote for your favorites (week of ${date})`,
+    title: `${config.name} - Week of ${date}`,
     entry: 'default',
     postData: { round: id },
     textFallback: {
@@ -100,28 +105,31 @@ async function closeRound(round: Round, config: Settings): Promise<void> {
   console.log(`[ROUND ${round.id}] Closed with ${entries.length} entries and ${winners.length} winners`);
 }
 
+/** After installing, the first round waits for the next scheduled time, so moderators can set things up first */
+async function isFirstStartDue(config: Settings, now: number): Promise<boolean> {
+  const flag = `first-start:${config.endDay}:${config.endHour}`; // changing the schedule plans it anew
+  const planned = Number(await store.getFlag(flag));
+  if (planned) return now >= planned;
+  const next = nextRoundEnd(now, config.endDay, config.endHour, 0);
+  await store.setFlag(flag, String(next));
+  console.log(`[ROUND 1] Will be posted at ${new Date(next).toISOString()}`);
+  return false;
+}
+
 /** Runs every few minutes */
 export async function tick(): Promise<void> {
   await store.withLock('rounds', LOCK_SECONDS, async () => {
     const round = await store.getCurrentRound();
-    if (!round) return;
     const config = await loadSettings();
     const now = Date.now();
+    if (!round) {
+      if (config.autoStart && (await isFirstStartDue(config, now))) await openRound(1, config);
+      return;
+    }
 
     if (round.status === 'open' && now < round.endsAt) {
       await activateWaiting(round);
       return;
-    }
-    if (round.status === 'open') {
-      // Nothing to vote on: keep the post instead of adding another empty one
-      const active = (await store.getEntries(round.id)).some((e) => e.state === 'active');
-      const queued = (await store.getEntries(round.id + 1)).length > 0;
-      if (!active && !queued) {
-        round.endsAt = endOf(config, now);
-        await store.saveRound(round);
-        console.log(`[ROUND ${round.id}] No entries, extended to ${new Date(round.endsAt).toISOString()}`);
-        return;
-      }
     }
     if (round.status !== 'closed') await closeRound(round, config);
     if (!(await store.getFlag('stopped'))) await openRound(round.id + 1, config);

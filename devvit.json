@@ -4,14 +4,28 @@
   "post": {
     "dir": "dist/client",
     "entrypoints": {
-      "default": { "entry": "src/client/preview.html", "height": "tall" },
-      "showcase": { "entry": "src/client/showcase.html" }
+      "default": {
+        "entry": "preview.html",
+        "height": "tall"
+      },
+      "showcase": {
+        "entry": "showcase.html"
+      }
     }
   },
-  "server": { "dir": "dist/server", "entry": "index.cjs" },
+  "server": {
+    "dir": "dist/server",
+    "entry": "index.cjs"
+  },
   "permissions": {
     "redis": true,
-    "reddit": { "enable": true, "asUser": ["SUBMIT_POST", "SUBMIT_COMMENT"] }
+    "reddit": {
+      "enable": true,
+      "asUser": [
+        "SUBMIT_POST",
+        "SUBMIT_COMMENT"
+      ]
+    }
   },
   "triggers": {
     "onCommentSubmit": "/internal/triggers/comment-submit",
@@ -21,8 +35,14 @@
   },
   "scheduler": {
     "tasks": {
-      "tick": { "endpoint": "/internal/scheduler/tick", "cron": "*/5 * * * *" },
-      "sweep": { "endpoint": "/internal/scheduler/sweep", "cron": "20 * * * *" }
+      "tick": {
+        "endpoint": "/internal/scheduler/tick",
+        "cron": "*/5 * * * *"
+      },
+      "sweep": {
+        "endpoint": "/internal/scheduler/sweep",
+        "cron": "20 * * * *"
+      }
     }
   },
   "menu": {
@@ -50,7 +70,9 @@
       }
     ]
   },
-  "forms": { "endRound": "/internal/form/end" },
+  "forms": {
+    "endRound": "/internal/form/end"
+  },
   "settings": {
     "subreddit": {
       "intake": {
@@ -92,25 +114,53 @@
             "label": "Name of the showcase",
             "defaultValue": "New Project Showcase"
           },
+          "autoStart": {
+            "type": "boolean",
+            "label": "Start automatically",
+            "helpText": "The first showcase is posted at the next time chosen below. After that, a new one is posted every week, until a moderator stops it.",
+            "defaultValue": true
+          },
           "endDay": {
             "type": "select",
-            "label": "Rounds end on",
+            "label": "Post a new showcase every",
             "options": [
-              { "label": "Monday", "value": "1" },
-              { "label": "Tuesday", "value": "2" },
-              { "label": "Wednesday", "value": "3" },
-              { "label": "Thursday", "value": "4" },
-              { "label": "Friday", "value": "5" },
-              { "label": "Saturday", "value": "6" },
-              { "label": "Sunday", "value": "0" }
+              {
+                "label": "Monday",
+                "value": "1"
+              },
+              {
+                "label": "Tuesday",
+                "value": "2"
+              },
+              {
+                "label": "Wednesday",
+                "value": "3"
+              },
+              {
+                "label": "Thursday",
+                "value": "4"
+              },
+              {
+                "label": "Friday",
+                "value": "5"
+              },
+              {
+                "label": "Saturday",
+                "value": "6"
+              },
+              {
+                "label": "Sunday",
+                "value": "0"
+              }
             ],
-            "defaultValue": "0"
+            "defaultValue": "4",
+            "helpText": "Voting in the previous one ends at the same time."
           },
           "endHour": {
             "type": "number",
             "label": "At this hour (UTC, 0 to 23)",
-            "helpText": "Changes to the day and hour apply from the next round on.",
-            "defaultValue": 18
+            "helpText": "Thursday at 23 is Friday at midnight in Central European winter time. Changes to the day and hour apply from the next round on.",
+            "defaultValue": 23
           },
           "lateHours": {
             "type": "number",
@@ -170,8 +220,14 @@
             "type": "select",
             "label": "How winners get their post",
             "options": [
-              { "label": "The author can publish it", "value": "offer" },
-              { "label": "The app publishes it right away", "value": "auto" }
+              {
+                "label": "The author can publish it",
+                "value": "offer"
+              },
+              {
+                "label": "The app publishes it right away",
+                "value": "auto"
+              }
             ],
             "defaultValue": "offer"
           },
@@ -211,6 +267,9 @@
         }
       }
     }
+  },
+  "dev": {
+    "subreddit": "selfhostedtbot"
   },
   "scripts": {
     "dev": "node node_modules/vite/bin/vite.js build --watch",
