@@ -1,6 +1,6 @@
 // Recognizes new projects among new posts, by the age of the repositories they link to.
 import { context, reddit, type Post } from '@devvit/web/server';
-import { offerToAdd, takeDown } from './projects';
+import { sendToMegathread, takeDown } from './projects';
 import { findPost } from './reddit';
 import { checkAges, findRepos, repoKey, type Repo } from './repos';
 import { attempt, tryOnce } from './retry';
@@ -11,7 +11,7 @@ const RETRY_MINUTES = 5;
 const MAX_TRIES = 12;
 
 /**
- * Take a post down if it's about a new project, and offer its author to move it. After an edit only new links
+ * Take a post down if it's about a new project, and send its author to the megathread. After an edit only new links
  * count, so a moderator's decision about the post isn't undone.
  */
 export async function checkPost(post: Post, config: Settings, previousBody?: string): Promise<void> {
@@ -36,7 +36,7 @@ export async function checkPost(post: Post, config: Settings, previousBody?: str
 async function moveNewProject(post: Post, repo: Repo, config: Settings): Promise<void> {
   const reason = fill(config.newProjectText, { months: config.minRepoMonths, subreddit: context.subredditName });
   // The post only goes once its author was told why
-  if (!(await offerToAdd(post, config, { reason }))) return;
+  if (!(await sendToMegathread(post, config, { reason }))) return;
   await takeDown(post);
   console.log(`[DETECTED] ${post.id} is a new project: ${repo.host} ${repo.path}`);
   await noteRemoval(post, `${repo.host} project younger than ${config.minRepoMonths} months`, config);

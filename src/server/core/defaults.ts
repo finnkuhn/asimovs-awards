@@ -15,8 +15,6 @@ export const THREAD_TEXT = `This is the place for {what}.
 export const HOW_TO_FORM = 'Choose **Add project** in the post above. Other top-level comments are removed.';
 export const HOW_TO_COMMENT =
   'Choose **Add project** in the post above, or comment here with these filled in: {questions}.';
-export const HOW_TO_POST =
-  "Share it as a normal post. It's removed there, and you're asked if you want it moved here. Other top-level comments are removed.";
 
 export const FIELDS = `Project Name*
 Repo/Website Link*: (GitHub, GitLab, Codeberg, etc.)
@@ -24,7 +22,7 @@ Description*: (What does it do? What problem does it solve? What features are in
 Deployment*: (App must be released and available for users to download/try. App must have some minimal form of documentation explaining how to install or use your app. Is there a Docker image? Docker-compose example? How can I selfhost the app?)
 AI Involvement*: (Please be transparent.)`;
 
-/** Why a post was removed. The offer to move it follows. */
+/** Why a post was removed. How to add the project to the megathread follows. */
 export const NEW_PROJECT_TEXT =
   'Your post was removed because projects younger than {months} months belong in the weekly megathread.';
 

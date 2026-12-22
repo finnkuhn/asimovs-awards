@@ -14,10 +14,8 @@ const asAuthor = createDevvitTest({ userId: 't2_author', username: 'author', set
 const asVoter = createDevvitTest({ userId: 't2_voter', username: 'voter', settings });
 const auto = createDevvitTest({ settings: { ...settings, winnerMode: ['auto'] } });
 const off = createDevvitTest({ settings: { ...settings, active: false } });
-const onlyComments = createDevvitTest({ settings: { ...settings, source: ['comments'] } });
 const limited = createDevvitTest({ userId: 't2_voter', username: 'voter', settings: { ...settings, maxNominations: 2 } });
 const withForm = createDevvitTest({ userId: 't2_author', username: 'author', settings: { ...settings, onlyForm: true } });
-const onlyPosts = createDevvitTest({ settings: { ...settings, source: ['posts'] } });
 
 const NOW = Date.parse('2026-12-28T12:00Z'); // a Monday
 const setTime = (time: number) => vi.useFakeTimers({ now: time, toFake: ['Date'] });
@@ -275,72 +273,45 @@ asAuthor('replies are counted at any depth', async () => {
   expect((await init()).entries[0]!.comments).toBe(1);
 });
 
-onlyPosts('comments are not used when only posts are allowed', async () => {
-  const { comment } = await setUp();
-  expect(await state((await comment()).id)).toBeUndefined();
-});
+// --- Removed posts ---
 
-// --- Projects from removed posts ---
-
-asAuthor('a removed post is only added after its author agrees and answers what is missing', async () => {
-  const { world, auditor, comment, threadId, repliesTo } = await setUp();
-  const post = world.addPost({ title: 'My tool', body: 'It does things. https://github.com/a/tool' });
+asAuthor('the author of a removed post is told how to add the project, and has to use the app', async () => {
+  const { world, threadId, auditor, comment, repliesTo } = await setUp();
+  const post = world.addPost({ body: template() });
   await auditor(post);
   await auditor(post);
-  const offers = repliesTo(post.id);
-  expect(offers).toHaveLength(1);
-  expect(offers[0]!.body).toContain('* **AI Involvement:**');
-  expect(offers[0]!.body).not.toContain('**Description:**');
-  expect((await init()).entries).toEqual([]);
-
-  const reply = (fields: object) => comment({ postId: post.id, parentId: offers[0]!.id, ...fields });
-  await reply({ body: 'Deployment: x\nAI Involvement: y', authorId: 't2_other', authorName: 'other' });
-  await reply({ body: 'What is this?' });
-  expect((await init()).entries).toEqual([]);
-
-  const first = await reply({ body: 'yes\n\nDeployment: Docker' });
-  const question = repliesTo(first.id)[0]!;
-  expect(question.body).toContain('AI Involvement');
-  expect(question.body).not.toContain('Deployment');
-  await comment({ postId: post.id, parentId: question.id, body: '**AI Involvement:** None' });
-
-  const [entry] = (await init()).entries;
-  expect(entry).toMatchObject({ title: 'My tool', link: 'https://github.com/a/tool', mine: true });
-  expect(entry!.body).toMatch(/It does things[\s\S]*Docker[\s\S]*None/);
-  const inThread = world.comments.find((c) => c.id === entry!.id)!;
-  expect(inThread).toMatchObject({ parentId: threadId, authorName: APP });
-  expect(inThread.body).toContain('u/author');
-  expect(post.removed).toBe(true);
-
-  await comment({ parentId: entry!.id, body: 'Remove' });
-  expect((await init()).entries).toEqual([]);
-  expect(inThread.authorName).toBe('[deleted]');
-});
-
-asAuthor('an author can decline, and nothing happens without an answer', async () => {
-  const { world, auditor, comment, repliesTo } = await setUp();
-  const post = world.addPost({ body: `${template()}` });
-  await auditor(post);
-  const offer = repliesTo(post.id)[0]!;
-  expect(offer.body).toContain('reply **yes**');
-  const reply = (body: string) => comment({ postId: post.id, parentId: offer.id, body });
-  await reply('No thanks');
-  await reply('yes');
+  const [reply, ...more] = repliesTo(post.id);
+  expect(more).toEqual([]);
+  expect(reply!.body).toContain(`/comments/${threadId.slice(3)}/`);
+  expect(reply!.body).toContain('choose **Add project**');
+  expect(reply!.lock).toHaveBeenCalled();
+  await comment({ postId: post.id, parentId: reply!.id, body: 'yes' });
   expect((await init()).entries).toEqual([]);
 });
 
-asAuthor('other removals, spam and strangers do not lead to an offer', async () => {
+asAuthor("the Auditor's short removal message works as well", async () => {
   const { world, auditor, repliesTo } = await setUp();
+  const post = world.addPost({});
+  await auditor(post, 'Your post was removed because the project is too new to be posted on its own (see rule 6).');
+  expect(repliesTo(post.id)).toHaveLength(1);
+});
+
+asAuthor('other removals, spam, strangers and bots are left alone', async () => {
+  const { world, auditor, repliesTo } = await setUp();
+  world.user.getModPermissionsForSubreddit = async () => ['all'];
   const [a, b, c] = [world.addPost({}), world.addPost({ removedByCategory: 'reddit' }), world.addPost({})];
   await auditor(a, 'If AI was used, please reply');
   await auditor(b);
   await trigger('comment-submit', {
     comment: { id: 't1_z', postId: c.id, parentId: c.id, body: 'New Project Megathread' }, author: { name: 'random' },
   });
-  expect([a, b, c].flatMap((p) => repliesTo(p.id))).toEqual([]);
+  const bot = world.addPost({ authorName: 'Asimovs-Auditor', authorId: 't2_bot', removed: false });
+  await call('/internal/menu/send', { targetId: bot.id });
+  expect([a, b, c, bot].flatMap((p) => repliesTo(p.id))).toEqual([]);
+  expect(bot.remove).not.toHaveBeenCalled();
 });
 
-asAuthor('flaired posts are removed and their author is asked', async () => {
+asAuthor('flaired posts are removed and their author is told', async () => {
   const { world, repliesTo } = await setUp();
   const post = world.addPost({ removed: false, removedByCategory: undefined });
   await trigger('post-submit', { post: { id: post.id, linkFlair: { text: 'New Project' } }, author: { name: 'author' } });
@@ -348,64 +319,23 @@ asAuthor('flaired posts are removed and their author is asked', async () => {
   expect(repliesTo(post.id)).toHaveLength(1);
 });
 
-asAuthor('a moved post stays removed when the Auditor approves it, but not when a person does', async () => {
-  const { world, comment, repliesTo } = await setUp();
+asAuthor('a post sent to the megathread stays removed when the Auditor approves it, but not when a person does', async () => {
+  const { world } = await setUp();
   world.user.getModPermissionsForSubreddit = async () => ['all'];
   // Removed by the Auditor until its author answers the AI question
-  const post = world.addPost({ body: template(), removed: true, removedBy: 'asimovs-auditor' });
-  await call('/internal/menu/offer', { targetId: post.id });
+  const post = world.addPost({ body: 'No link', removed: true, removedBy: 'asimovs-auditor' });
+  await call('/internal/menu/send', { targetId: post.id });
   expect(post.remove).toHaveBeenCalledTimes(1);
 
-  const approve = (name: string, id: string = post.id) =>
-    trigger('mod-action', { action: 'approvelink', moderator: { name }, targetPost: { id } });
+  const approve = (name: string) =>
+    trigger('mod-action', { action: 'approvelink', moderator: { name }, targetPost: { id: post.id } });
   await approve('asimovs-auditor');
   expect(world.remove).toHaveBeenCalledWith(post.id, false);
 
-  // Also once the project is in the megathread
-  await comment({ postId: post.id, parentId: repliesTo(post.id)[0]!.id, body: 'yes' });
-  expect((await init()).entries).toHaveLength(1);
-
   world.remove.mockClear();
-  await approve('asimovs-auditor', world.addPost({}).id); // any other post
   await approve('a-human');
   await approve('asimovs-auditor'); // the person's decision stands
   expect(world.remove).not.toHaveBeenCalled();
-});
-
-asAuthor("the Auditor's short removal message leads to an offer as well", async () => {
-  const { world, auditor, repliesTo } = await setUp();
-  const post = world.addPost({});
-  await auditor(post, 'Your post was removed because the project is too new to be posted on its own (see rule 6).');
-  expect(repliesTo(post.id)).toHaveLength(1);
-});
-
-asAuthor('posts by other bots are left alone', async () => {
-  const { world, auditor, repliesTo } = await setUp();
-  world.user.getModPermissionsForSubreddit = async () => ['all'];
-  const post = world.addPost({ authorName: 'Asimovs-Auditor', authorId: 't2_bot', removed: false });
-  await auditor(post);
-  await call('/internal/menu/offer', { targetId: post.id });
-  expect(repliesTo(post.id)).toEqual([]);
-  expect(post.remove).not.toHaveBeenCalled();
-});
-
-onlyComments('posts are ignored when only comments are allowed', async () => {
-  const { world, auditor, repliesTo } = await setUp();
-  const post = world.addPost({});
-  await auditor(post);
-  expect(repliesTo(post.id)).toEqual([]);
-});
-
-asAuthor('deleting the original post takes the project out', async () => {
-  const { world, auditor, comment, repliesTo } = await setUp();
-  const post = world.addPost({ body: template() });
-  await auditor(post);
-  await comment({ postId: post.id, parentId: repliesTo(post.id)[0]!.id, body: 'Yes please' });
-  expect((await init()).entries).toHaveLength(1);
-  await trigger('post-delete', { postId: post.id, source: 3 }); // a moderator's removal
-  expect((await init()).entries).toHaveLength(1);
-  await trigger('post-delete', { postId: post.id, source: 1 });
-  expect((await init()).entries).toEqual([]);
 });
 
 // --- Voting ---

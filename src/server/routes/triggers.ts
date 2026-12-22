@@ -5,14 +5,13 @@ import type {
   OnCommentSubmitRequest,
   OnCommentUpdateRequest,
   OnModActionRequest,
-  OnPostDeleteRequest,
   OnPostSubmitRequest,
   OnPostUpdateRequest,
   TriggerResponse,
 } from '@devvit/web/shared';
 import { Hono } from 'hono';
 import { checkPost } from '../core/detection';
-import { handleComment, handleCommentGone, keepDown, offerToAdd, purgeEntry, takeDown } from '../core/projects';
+import { handleComment, handleCommentGone, keepDown, sendToMegathread, takeDown } from '../core/projects';
 import { isApp } from '../core/reddit';
 import { attempt, withRetry } from '../core/retry';
 import { protectPost, tick } from '../core/rounds';
@@ -63,10 +62,10 @@ triggers.post('/comment-submit', async (c) => {
     // E.g. another bot's standard question to every new post
     await attempt('remove bot comment', () => reddit.remove(comment.id as T1, false));
     await protectPost(await getPost(comment.postId), config);
-  } else if (config.fromPosts) {
+  } else {
     const text = comment.body.toLowerCase();
     if (config.removalPhrases.some((phrase) => text.includes(phrase))) {
-      await offerToAdd(await getPost(comment.postId), config);
+      await sendToMegathread(await getPost(comment.postId), config);
     }
   }
   return c.json<TriggerResponse>({ status: 'ok' });
@@ -85,7 +84,7 @@ triggers.post('/post-submit', async (c) => {
   const flair = post.linkFlair?.text?.trim().toLowerCase();
   if (flair && config.postFlairs.includes(flair)) {
     // Only take the post down if the author was told about the megathread
-    if (await offerToAdd(full, config)) await takeDown(full);
+    if (await sendToMegathread(full, config)) await takeDown(full);
   } else {
     await checkPost(full, config);
   }
@@ -133,13 +132,5 @@ const byModerator = (source: unknown) => MODERATOR_OR_UNKNOWN.includes(source);
 triggers.post('/comment-delete', async (c) => {
   const { commentId, source } = await c.req.json<OnCommentDeleteRequest>();
   if (!byModerator(source)) await handleCommentGone(commentId as T1, true);
-  return c.json<TriggerResponse>({ status: 'ok' });
-});
-
-/** Authors who delete the post their project came from don't want it in the megathread either */
-triggers.post('/post-delete', async (c) => {
-  const { postId, source } = await c.req.json<OnPostDeleteRequest>();
-  const entry = byModerator(source) ? undefined : await store.getEntryBySource(postId);
-  if (entry) await purgeEntry(entry);
   return c.json<TriggerResponse>({ status: 'ok' });
 });

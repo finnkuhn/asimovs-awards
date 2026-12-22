@@ -123,12 +123,12 @@ it('rankEntries puts the later entry first on a tie', () => {
 
 it('parseSettings cleans up values and falls back to defaults', () => {
   const s = parseSettings({
-    winnerCount: 99, minVotes: 'abc', day: ['3'], timeZone: 'Mars/Base', threadTitle: '  ', source: ['posts'],
+    winnerCount: 99, minVotes: 'abc', day: ['3'], timeZone: 'Mars/Base', threadTitle: '  ',
     botAccounts: 'u/Asimovs-Auditor, someone', removalPhrases: '',
   });
   expect(s).toMatchObject({
     winnerCount: 10, minVotes: 3, day: 3, timeZone: 'UTC', threadTitle: defaults.THREAD_TITLE,
-    fromComments: false, fromPosts: true, winnerMode: 'offer',
+    winnerMode: 'offer',
     botAccounts: ['asimovs-auditor', 'someone'], removalPhrases: [],
   });
 });

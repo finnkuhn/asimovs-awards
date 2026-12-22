@@ -61,7 +61,7 @@ function Preview() {
           <button type="button" className="button primary" onClick={(e) => openShowcase(e, win ? { page: 'publish' } : null)}>
             {win ? 'Create post' : entries.length > 0 ? `View ${plural(entries.length, 'project')}` : 'Open'}
           </button>
-          {open && data.fields.length > 0 && !win && (
+          {open && !win && (
             <button type="button" className="button" onClick={(e) => requestExpandedMode(e.nativeEvent, 'add')}>
               <Icon name="plus" />
               Add project

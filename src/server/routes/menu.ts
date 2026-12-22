@@ -6,7 +6,7 @@ import type {
   UiResponse,
 } from '@devvit/web/shared';
 import { Hono } from 'hono';
-import { offerToAdd, takeDown } from '../core/projects';
+import { sendToMegathread, takeDown } from '../core/projects';
 import { postUrl } from '../core/reddit';
 import { endNow, tick } from '../core/rounds';
 import { loadSettings } from '../core/settings';
@@ -73,15 +73,15 @@ forms.post('/end', async (c) => {
   );
 });
 
-menu.post('/offer', async (c) => {
+menu.post('/send', async (c) => {
   if (!(await isModerator())) return c.json<UiResponse>({ showToast: DENIED });
   const { targetId } = await c.req.json<MenuItemRequest>();
   const post = await reddit.getPostById(targetId as T3);
-  if (!(await offerToAdd(post, await loadSettings(), { byModerator: true }))) {
-    return c.json<UiResponse>({ showToast: "The author was already asked, or can't be asked because it's a bot or a deleted account." });
+  if (!(await sendToMegathread(post, await loadSettings(), { byModerator: true }))) {
+    return c.json<UiResponse>({ showToast: "The author was already told, can't be told because it's a bot or a deleted account, or there is no megathread yet." });
   }
   await takeDown(post);
-  return c.json<UiResponse>({ showToast: 'Post removed. Its author was asked to move it to the megathread.' });
+  return c.json<UiResponse>({ showToast: 'Post removed. Its author was told how to add the project to the megathread.' });
 });
 
 validation.post('/time-zone', async (c) => {

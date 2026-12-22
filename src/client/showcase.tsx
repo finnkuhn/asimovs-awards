@@ -172,7 +172,7 @@ function List(props: {
                   : 'No project got enough nominations to win.'}
           </p>
         </div>
-        {open && data.fields.length > 0 && (
+        {open && (
           <button type="button" className="button" onClick={props.onAdd}>
             <Icon name="plus" />
             Add project
@@ -300,7 +300,7 @@ function Add({ data, onBack, onAdded }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!round?.open || fields.length === 0) {
+  if (!round?.open) {
     return (
       <main className="page">
         <div className="entry-head">

@@ -158,9 +158,7 @@ api.get('/init', async (c) => {
         }
       : null,
     entries,
-    fields: config.fromComments
-      ? config.fields.map((field) => ({ ...field, kind: fieldKind(field, config.fields) }))
-      : [],
+    fields: config.fields.map((field) => ({ ...field, kind: fieldKind(field, config.fields) })),
     wins: userId ? await getWinViews(userId) : [],
     currentUrl: current?.postId && current.postId !== postId ? postUrl(current.postId) : null,
     winnersPublishedByApp: config.winnerMode === 'auto',
@@ -172,7 +170,6 @@ api.post('/entries', async (c) => {
   const round = await store.getCurrentRound();
   if (!round?.postId || !isOpen(round)) throw new UserError('This week is over. Open the current megathread instead.');
   const config = await loadSettings();
-  if (!config.fromComments) throw new UserError('Projects can only be added as a post here.');
   const { answers } = await c.req.json<AddRequest>();
   const entry = await addFromForm(user, answers, round, config);
   return c.json<AddResponse>({ id: entry.id, waiting: entry.state !== 'active' });

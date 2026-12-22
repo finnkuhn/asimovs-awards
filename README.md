@@ -6,7 +6,7 @@
 
 It's for communities that get more new projects than their feed can take, but don't want to bury them in a thread nobody opens.
 
-- **Keeps the feed clear.** Recognizes posts about new projects by the age of their repository, and offers their authors to move them.
+- **Keeps the feed clear.** Recognizes posts about new projects by the age of their repository, and sends their authors to the megathread.
 - **Runs by itself.** Posts and pins a new megathread every week, picks the winners and tells them.
 - **Easy to join.** A form asks the questions you choose. No template to copy.
 - **Fair.** Everyone sees the projects in a different order, and nobody can nominate their own.
@@ -68,12 +68,11 @@ These pictures show made-up projects.
 
 ## How it works
 
-**Projects** get in in two ways. A setting allows either or both.
+**Projects** are added with a form in the app. It asks the questions from the settings and posts the answers as a comment, from the author's account. Other top-level comments are removed, with a reply that points to the form. Replies are always allowed, and so are moderators' comments. If a setting allows it, people can also add a project by commenting with the filled-in template.
 
-- *The form in the app.* It asks the questions from the settings and posts the answers as a comment, from the author's account. Other top-level comments are removed, with a reply that points to the form. Replies are always allowed, and so are moderators' comments. If a setting allows it, people can also add a project by commenting with the filled-in template.
-- *A new post.* When someone posts about a new project, the app removes the post and offers the author to move it. Nothing is added unless the author agrees in a reply, which also asks for anything the form needs and the post doesn't say. The app then adds the project to the megathread as a comment that mentions the author. The post stays removed.
+**Posts about new projects** are removed. The app comments why, with a link to the megathread, where the author can add the project with the form.
 
-**New projects** are recognized by their repository. If a post links to one on GitHub, GitLab or Codeberg that is younger than 3 months, it counts as new. The number of months can be changed, and the check can be turned off. Links added later by editing are checked as well. Other posts about new projects can be recognized by their flair, by what another moderation bot says, or moved by hand.
+**New projects** are recognized by their repository. If a post links to one on GitHub, GitLab or Codeberg that is younger than 3 months, it counts as new. The number of months can be changed, and the check can be turned off. Links added later by editing are checked as well. Other posts about new projects can be recognized by their flair, by what another moderation bot says, or sent there by hand.
 
 **The comment decides.** If it's removed or held by a filter, the project isn't shown until a moderator approves it. Editing it updates the project, and deleting it takes the project out. Authors can also remove their project in the app, or by replying "remove" to its comment.
 
@@ -87,7 +86,7 @@ These pictures show made-up projects.
 | --- | --- |
 | Go to this week's megathread | Subreddit menu: "Megathread: open this week" |
 | End the week early | Subreddit menu: "Megathread: start next week now" |
-| Send a post to the megathread | Post menu: "Move to megathread". Removes the post and asks the author. |
+| Send a post to the megathread | Post menu: "Send to megathread". Removes the post and tells its author how to add the project. |
 | Take a project out, or bring it back | Remove or approve its comment |
 | Stop the app | Turn off "Active" in its settings |
 
@@ -97,9 +96,9 @@ If the megathread is removed or deleted, a new week starts with a new one, at mo
 
 If a bot named in the settings, AutoModerator or Reddit's filters remove the megathread or a winner's post, the app approves it again and removes the bot's comment. It never overrules a person.
 
-The same goes for posts that were moved to the megathread: if one of these bots approves the original post, the app removes it again. If a person approves it, it stays.
+The same goes for posts that were sent to the megathread: if one of these bots approves the original post, the app removes it again. If a person approves it, it stays.
 
-If another bot removes new projects for you, enter its name and a phrase from its removal comment in the settings. The app then makes its offer on those posts, too.
+If another bot removes new projects for you, enter its name and a phrase from its removal comment in the settings. The app then links to the megathread on those posts, too.
 
 ## What it does on behalf of users
 
@@ -107,7 +106,7 @@ The app comments or posts from someone's account only when they press the button
 
 ## Data
 
-The app stores each project (name, link, text, author), who nominated what, and which comments belong to a project. A project is deleted when its author deletes the comment, the post it came from or their account. Everything else is deleted ten weeks after its week.
+The app stores each project (name, link, text, author), who nominated what, and which comments belong to a project. A project is deleted when its author deletes the comment or their account. Everything else is deleted ten weeks after its week.
 
 ## Fetch Domains
 

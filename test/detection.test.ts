@@ -31,7 +31,6 @@ it('isYoungerThan counts calendar months', () => {
 
 const test = createDevvitTest({ settings: { minVotes: 1 } });
 const off = createDevvitTest({ settings: { checkRepos: false } });
-const onlyApp = createDevvitTest({ settings: { source: ['comments'] } });
 const withReason = createDevvitTest({ settings: { removalReason: 'new project' } });
 
 const NOW = Date.parse('2026-12-28T12:00Z');
@@ -71,13 +70,13 @@ async function setUp() {
   return { world, trigger, post, submit, replies };
 }
 
-test('a post about a new project is removed, explained and offered a place in the megathread', async () => {
+test('a post about a new project is removed, explained and linked to the megathread', async () => {
   const { world, post, submit, replies } = await setUp();
   const p = await submit(post({ body: 'Look: https://github.com/a/old and https://github.com/a/new' }));
   expect(p.removed).toBe(true);
   expect(replies(p)).toHaveLength(1);
   expect(replies(p)[0]!.body).toContain('younger than 3 months');
-  expect(replies(p)[0]!.body).toContain('To agree, reply');
+  expect(replies(p)[0]!.body).toContain('choose **Add project**');
   expect(world.addModNote).toHaveBeenCalledWith(expect.objectContaining({ user: 'x', redditId: p.id }));
 });
 
@@ -177,13 +176,6 @@ off('nothing is checked when the setting is off', async () => {
   const { post, submit } = await setUp();
   expect((await submit(post({ body: 'https://github.com/a/new' }))).removed).toBe(false);
   expect(requests).toEqual([]);
-});
-
-onlyApp('without moving posts, the author is sent to the form', async () => {
-  const { post, submit, replies } = await setUp();
-  const p = await submit(post({ body: 'https://github.com/a/new' }));
-  expect(p.removed).toBe(true);
-  expect(replies(p)[0]!.body).toContain('choose **Add project**');
 });
 
 withReason("a removal reason can be given by its title", async () => {

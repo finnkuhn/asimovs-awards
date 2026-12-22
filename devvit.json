@@ -46,7 +46,6 @@
     "onCommentSubmit": "/internal/triggers/comment-submit",
     "onCommentDelete": "/internal/triggers/comment-delete",
     "onPostSubmit": "/internal/triggers/post-submit",
-    "onPostDelete": "/internal/triggers/post-delete",
     "onModAction": "/internal/triggers/mod-action",
     "onPostUpdate": "/internal/triggers/post-update"
   },
@@ -79,11 +78,11 @@
         "endpoint": "/internal/menu/end"
       },
       {
-        "label": "Move to megathread",
-        "description": "Remove this post and offer its author to move it",
+        "label": "Send to megathread",
+        "description": "Remove this post and tell its author how to add the project to the megathread",
         "location": "post",
         "forUserType": "moderator",
-        "endpoint": "/internal/menu/offer"
+        "endpoint": "/internal/menu/send"
       }
     ]
   },
@@ -161,26 +160,6 @@
         "type": "group",
         "label": "Projects",
         "fields": {
-          "source": {
-            "type": "select",
-            "label": "Where projects come from",
-            "helpText": "In the app, people add projects with a form. New posts are never moved without asking: the app offers it to the author, who has to agree in a reply. The post itself stays removed.",
-            "options": [
-              {
-                "label": "The app and new posts",
-                "value": "both"
-              },
-              {
-                "label": "Only the app",
-                "value": "comments"
-              },
-              {
-                "label": "Only new posts",
-                "value": "posts"
-              }
-            ],
-            "defaultValue": "both"
-          },
           "onlyForm": {
             "type": "boolean",
             "label": "Only allow projects at the top level of the megathread",
@@ -225,7 +204,7 @@
           "newProjectText": {
             "type": "paragraph",
             "label": "Why the post was removed",
-            "helpText": "The start of the comment on the removed post. The offer to move it follows. You can use {months} and {subreddit}.",
+            "helpText": "The start of the comment on the removed post. A link to the megathread and how to add the project follow. You can use {months} and {subreddit}.",
             "defaultValue": "Your post was removed because projects younger than {months} months belong in the weekly megathread."
           },
           "removalReason": {
@@ -237,7 +216,7 @@
           "postFlairs": {
             "type": "string",
             "label": "Post flairs",
-            "helpText": "New posts with one of these flairs are removed, and the app offers their author to move them. Separate them with commas.",
+            "helpText": "New posts with one of these flairs are removed, and their authors are told about the megathread. Separate them with commas.",
             "defaultValue": ""
           },
           "botAccounts": {
@@ -249,11 +228,11 @@
           "removalPhrases": {
             "type": "paragraph",
             "label": "Phrases in their comments",
-            "helpText": "One per line. When one of these bots removes a post with a comment that contains a phrase, the app offers its author to move it.",
+            "helpText": "One per line. When one of these bots removes a post with a comment that contains a phrase, the app tells its author about the megathread.",
             "defaultValue": "the project is too new\nNew Project Megathread"
           }
         },
-        "helpText": "How the app recognizes posts about new projects. It removes them and offers their authors to move them to the megathread."
+        "helpText": "How the app recognizes posts about new projects. It removes them and links their authors to the megathread, where they can add the project themselves."
       },
       "megathread": {
         "type": "group",

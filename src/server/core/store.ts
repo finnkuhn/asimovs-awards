@@ -8,10 +8,7 @@
 //   myvotes:<n>:<userId>    hash: entry ID -> "1"
 //   thread:<postId>         number of the round a megathread belongs to
 //   entry:<commentId>       hash: Entry. An entry's ID is the ID of its comment in the megathread
-//   source:<postId>         entry ID, for entries made from a post
-//   offer:<commentId>       Offer to move a removed post, made in this comment
-//   moved:<postId>          "1" for posts the app took down to have them moved, "0" once a person approved it
-//   waiting                 zset: accepted offers that came in while no round was open
+//   moved:<postId>          "1" for posts the app took down for the megathread, "0" once a person approved it
 //   reply:<commentId>       entry ID, for comments in an entry's discussion
 //   notice:<commentId>      the app's reply to a comment that's missing something
 //   waiting-posts           zset: posts whose repositories have to be checked again -> when
@@ -51,8 +48,6 @@ export type Entry = {
   rank: number | null;
   claim: ClaimState | null;
   winnerPostId: T3 | null;
-  /** The removed post this entry was made from, if it didn't come from a comment */
-  sourcePostId: T3 | null;
 };
 
 const KEEP_SECONDS = 70 * 24 * 60 * 60;
@@ -62,14 +57,11 @@ const entriesKey = (n: number) => `v2:round:${n}:entries`;
 const votesKey = (n: number) => `v2:round:${n}:votes`;
 const myVotesKey = (n: number, userId: string) => `v2:myvotes:${n}:${userId}`;
 const entryKey = (id: string) => `v2:entry:${id}`;
-const sourceKey = (postId: string) => `v2:source:${postId}`;
 const replyKey = (id: string) => `v2:reply:${id}`;
 const noticeKey = (id: string) => `v2:notice:${id}`;
 const threadKey = (postId: string) => `v2:thread:${postId}`;
 const winsKey = (userId: string) => `v2:wins:${userId}`;
-const offerKey = (id: string) => `v2:offer:${id}`;
 const movedKey = (postId: string) => `v2:moved:${postId}`;
-const WAITING = 'v2:waiting';
 const WAITING_POSTS = 'v2:waiting-posts';
 const OWN = 'v2:own';
 
@@ -191,7 +183,6 @@ export async function getEntry(id: string): Promise<Entry | undefined> {
     rank: h.rank ? Number(h.rank) : null,
     claim: (h.claim as ClaimState) || null,
     winnerPostId: (h.winnerPostId as T3) || null,
-    sourcePostId: (h.sourcePostId as T3) || null,
   };
 }
 
@@ -199,13 +190,8 @@ export async function createEntry(entry: Entry): Promise<void> {
   await redis.hSet(entryKey(entry.id), serialize(entry));
   await redis.expire(entryKey(entry.id), KEEP_SECONDS);
   await redis.zAdd(entriesKey(entry.round), { member: entry.id, score: entry.addedAt });
-  if (entry.sourcePostId) await redis.set(sourceKey(entry.sourcePostId), entry.id, { expiration: inDays(70) });
 }
 
-export async function getEntryBySource(postId: string): Promise<Entry | undefined> {
-  const id = await redis.get(sourceKey(postId));
-  return id ? getEntry(id) : undefined;
-}
 
 export async function updateEntry(id: string, changes: Partial<Entry>): Promise<void> {
   await redis.hSet(entryKey(id), serialize(changes));
@@ -245,7 +231,6 @@ export async function deleteEntry(entry: Entry): Promise<void> {
   await redis.zRem(votesKey(entry.round), [entry.id]);
   if (entry.authorId) await redis.zRem(winsKey(entry.authorId), [entry.id]);
   await redis.del(entryKey(entry.id));
-  if (entry.sourcePostId) await redis.del(sourceKey(entry.sourcePostId));
 }
 
 export async function getNotice(commentId: string): Promise<{ id: T1; text: string } | undefined> {
@@ -258,32 +243,12 @@ export async function setNotice(commentId: string, notice: { id: T1; text: strin
   else await redis.del(noticeKey(commentId));
 }
 
-/** Remember that the app asked a post's author whether it may add their project */
-export type Offer = {
-  postId: T3;
-  /** What the author already answered, if something was still missing */
-  answers: string;
-};
-
 /** Set while a user's project is being posted, so its comment isn't mistaken for one that skipped the form */
 export const markPosting = (userId: string) => setFlag(`posting:${userId}`, '1', 2);
 /** The same for a winner's post */
 export const markPublishing = (userId: string) => setFlag(`publishing:${userId}`, '1', 2);
 export const isPublishing = async (userId: string) => (await getFlag(`publishing:${userId}`)) !== undefined;
 export const isPosting = async (userId: string) => (await getFlag(`posting:${userId}`)) !== undefined;
-
-export async function saveOffer(commentId: string, offer: Offer): Promise<void> {
-  await redis.set(offerKey(commentId), JSON.stringify(offer), { expiration: inDays(30) });
-}
-
-export async function getOffer(commentId: string): Promise<Offer | undefined> {
-  const json = await redis.get(offerKey(commentId));
-  return json ? (JSON.parse(json) as Offer) : undefined;
-}
-
-export async function closeOffer(commentId: string): Promise<void> {
-  await redis.del(offerKey(commentId));
-}
 
 /** Posts whose repositories couldn't be checked, to try again later */
 export async function addWaitingPost(postId: string, minutes: number): Promise<void> {
@@ -296,14 +261,13 @@ export async function takeWaitingPosts(): Promise<T3[]> {
   return rows.map((row) => row.member as T3);
 }
 
-/** Posts the app took down to have them moved. They stay removed, whatever other bots do. */
+/** Posts the app took down for the megathread. They stay removed, whatever other bots do. */
 export async function markMoved(postId: string): Promise<void> {
   await redis.set(movedKey(postId), '1', { expiration: inDays(30) });
 }
 
 export async function isMoved(postId: string): Promise<boolean> {
-  const moved = await redis.get(movedKey(postId));
-  return moved === '1' || (moved === undefined && (await getEntryBySource(postId)) !== undefined);
+  return (await redis.get(movedKey(postId))) === '1';
 }
 
 export const mayStay = async (postId: string) => (await redis.get(movedKey(postId))) === '0';
@@ -311,16 +275,6 @@ export const mayStay = async (postId: string) => (await redis.get(movedKey(postI
 /** A person approved the post, so from now on it's left alone */
 export async function letStay(postId: string): Promise<void> {
   await redis.set(movedKey(postId), '0', { expiration: inDays(30) });
-}
-
-export async function addWaitingReply(commentId: string): Promise<void> {
-  await redis.zAdd(WAITING, { member: commentId, score: Date.now() });
-}
-
-export async function takeWaitingReplies(): Promise<T1[]> {
-  const rows = await redis.zRange(WAITING, 0, -1, { by: 'rank' });
-  if (rows.length) await redis.zRem(WAITING, rows.map((row) => row.member));
-  return rows.map((row) => row.member as T1);
 }
 
 // --- Votes -------------------------------------------------------------------------------------

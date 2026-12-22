@@ -1,22 +1,15 @@
-// How projects get into the megathread: with the app's form, as a removed post whose author agreed to have it moved,
-// or, if the subreddit allows it, as a comment. Either way there is one comment per project, and that comment decides:
+// How projects get into the megathread: with the app's form or, if the subreddit allows it, as a comment. Either way
+// there is one comment per project, and that comment decides:
 // if it's removed the project is hidden, if it's approved the project is back, if it's deleted the project is gone.
 import { context, reddit, type Comment, type Post } from '@devvit/web/server';
-import { commentUrl, deleteComment, findPost, isApp, isGone, isHidden, postUrl, say } from './reddit';
+import { deleteComment, isApp, isGone, isHidden, postUrl, say } from './reddit';
 import { MAX_COMMENT_LENGTH } from '../../shared/api';
-import { attempt, tryOnce, withRetry } from './retry';
+import { attempt, withRetry } from './retry';
 import { loadSettings, type Settings } from './settings';
 import * as store from './store';
 import type { Entry, Round, T1, T3 } from './store';
-import {
-  isLinkField,
-  readSubmission,
-  renderAnswers,
-  renderTemplate,
-  toSubmission,
-  type Submission,
-} from './template';
-import { escapeMarkdown, excerpt, findProjectLink, projectKey, sameLink } from './text';
+import { readSubmission, renderAnswers, renderTemplate, toSubmission, type Submission } from './template';
+import { escapeMarkdown, findProjectLink, projectKey, sameLink } from './text';
 import { UserError } from './winners';
 
 // --- Comments in the megathread --------------------------------------------------------------------
@@ -52,10 +45,10 @@ export async function syncComment(comment: Comment, round: Round, config: Settin
       // A moderator who approves a comment wants it to stay, and in the list if it describes a project
       const wanted = visible || comment.approved;
       if (config.onlyForm && !wanted) {
-        if (!(await isModerator(comment.authorName))) await sendToForm(comment, config);
+        if (!(await isModerator(comment.authorName))) await sendToForm(comment);
         return;
       }
-      if ((config.onlyForm || !config.fromComments) && (!wanted || project.missing.length || !project.usesTemplate)) return;
+      if (config.onlyForm && (project.missing.length || !project.usesTemplate)) return;
     }
     if (entry && config.onlyForm && project.missing.length) {
       // Edited into something unreadable: keep what was entered in the form
@@ -101,14 +94,11 @@ async function isModerator(username: string): Promise<boolean> {
 }
 
 /** Reddit can't lock only the top level of a thread, so comments there are removed and their authors told why */
-async function sendToForm(comment: Comment, config: Settings): Promise<void> {
+async function sendToForm(comment: Comment): Promise<void> {
   await withRetry('remove comment', () => comment.remove());
-  const how = config.fromComments
-    ? 'To add yours, choose **Add project** in the post above.'
-    : 'To add yours, share it as a normal post. You can then have it moved here.';
   await setNotice(
     comment.id,
-    `Your comment was removed because this thread only has projects at the top level.\n\n${how} To talk about a project, reply to its comment.`
+    `Your comment was removed because this thread only has projects at the top level.\n\nTo add yours, choose **Add project** in the post above. To talk about a project, reply to its comment.`
   );
   console.log(`[THREAD] Removed ${comment.id} by u/${comment.authorName}: not added with the form`);
 }
@@ -157,8 +147,7 @@ async function saveEntry(
   comment: Comment,
   round: Round,
   project: Submission,
-  author: { id: string; name: string },
-  sourcePostId: Entry['sourcePostId'] = null
+  author: { id: string; name: string }
 ): Promise<Entry> {
   const entry: Entry = {
     id: comment.id,
@@ -176,7 +165,6 @@ async function saveEntry(
     rank: null,
     claim: null,
     winnerPostId: null,
-    sourcePostId,
   };
   await store.createEntry(entry);
   console.log(`[PROJECT] ${entry.id} by u/${author.name} joined round ${round.id}`);
@@ -307,7 +295,7 @@ export async function purgeEntry(entry: Entry): Promise<void> {
 
 const NEEDS_REVIEW = ['reddit', 'automod_filtered', 'content_takedown', 'anti_evil_ops', 'community_ops', 'copyright_takedown'];
 
-/** Take a post down for the megathread */
+/** Take a post down that belongs in the megathread */
 export async function takeDown(post: Post): Promise<void> {
   await store.markMoved(post.id);
   // Also if it's removed already: another bot may have removed it only until its author answers a question, and
@@ -316,7 +304,7 @@ export async function takeDown(post: Post): Promise<void> {
 }
 
 /**
- * Another bot approved a post that was moved to the megathread. Without this the project would be in both places.
+ * Another bot approved a post that was sent to the megathread. Without this the project would be in both places.
  * A person who approves it wants it back, so that's respected.
  */
 export async function keepDown(postId: T3, byBot: boolean): Promise<void> {
@@ -325,144 +313,31 @@ export async function keepDown(postId: T3, byBot: boolean): Promise<void> {
     return;
   }
   if ((await store.countUp(`keep-down:${postId}`, 24)) > 3) return; // don't fight another bot forever
-  await attempt('remove moved post again', () => reddit.remove(postId, false));
-  console.log(`[MOVED] Removed ${postId} again after another bot approved it`);
+  await attempt('remove post again', () => reddit.remove(postId, false));
+  console.log(`[SENT] Removed ${postId} again after another bot approved it`);
 }
 
-/** What the app already knows from a post, and what it has to ask the author */
-function readPost(post: Post, config: Settings, reply = ''): Submission {
-  const [title, ...others] = config.fields;
-  const fromPost = readSubmission(post.body ?? '', config.fields);
-  const fromReply = readSubmission(reply, config.fields);
-  const missing = fromReply.missing.filter((label) => fromPost.missing.includes(label));
-  const link = fromReply.link ?? fromPost.link ?? findProjectLink(post.url, post.body);
-  const description = others.find((f) => !isLinkField(f));
-  const text = (post.body ?? '').trim();
-  return {
-    title: fromReply.title || fromPost.title || post.title,
-    link,
-    summary: fromReply.summary || fromPost.summary || excerpt(text),
-    body: [text, fromReply.body].filter(Boolean).join('\n\n'),
-    missing: missing.filter(
-      (label) =>
-        label !== title?.label &&
-        !(link && others.some((f) => f.label === label && isLinkField(f))) &&
-        !(text && label === description?.label)
-    ),
-    usesTemplate: fromReply.usesTemplate,
-  };
-}
-
-const missingLines = (missing: string[], config: Settings) =>
-  renderTemplate(config.fields.filter((f) => missing.includes(f.label)));
-
-/** Ask the author of a removed post whether the app may add their project. Nothing happens without their reply. */
-export async function offerToAdd(
+/** Tell the author of a post that it belongs in the megathread, and how to add it there */
+export async function sendToMegathread(
   post: Post,
   config: Settings,
   { byModerator = false, reason = 'This looks like a new project.' } = {}
 ): Promise<boolean> {
   if (!post.authorId || isGone(post) || isApp(post.authorName) || (await store.isOwnPost(post.id))) return false;
-  // Bots can't answer
+  // Bots can't add anything
   if (['automoderator', ...config.botAccounts].includes(post.authorName.toLowerCase())) return false;
   // Posts held by Reddit's or AutoModerator's filters need a person first
   if (!byModerator && (post.spam || post.nsfw || NEEDS_REVIEW.includes(post.removedByCategory ?? ''))) return false;
-  if (await store.getEntryBySource(post.id)) return false;
-  if (!(await store.once(`offer:${post.id}`))) return false;
-
   const round = await store.getCurrentRound();
-  const thread = round?.postId ? `[megathread](${postUrl(round.postId)})` : 'megathread';
-  if (!config.fromPosts) {
-    await say(post.id, `${reason}\n\nTo add it to this week's ${thread}, open it and choose **Add project**.`);
-    return true;
-  }
-  const { missing } = readPost(post, config);
-  const answer = missing.length
-    ? `To agree, reply to this comment and fill in:\n\n${missingLines(missing, config)}`
-    : 'To agree, reply **yes** to this comment.';
-  const comment = await say(
+  if (!round?.postId || !(await store.once(`sent:${post.id}`))) return false;
+
+  await say(
     post.id,
-    `${reason} I can add it to this week's ${thread} for you. People can nominate it, and the top ${config.winnerCount} get their own post.\n\n${answer}\n\nYou can take it out again at any time. If you don't want this, just ignore this comment.`
+    `${reason}\n\nYou can add it to **[this week's megathread](${postUrl(round.postId)})** instead: open it and choose **Add project**. People can nominate it there, and the top ${config.winnerCount} get their own post.`,
+    { lock: true }
   );
-  await store.saveOffer(comment.id, { postId: post.id, answers: '' });
-  console.log(`[OFFER] Asked u/${post.authorName} about ${post.id}`);
+  console.log(`[SENT] Told u/${post.authorName} about the megathread on ${post.id}`);
   return true;
-}
-
-const YES = /^\W*(yes|yep|yeah|yup|sure|ok|okay|please|agree|agreed|i agree|add it|go ahead|do it)\b/i;
-const NO = /^\W*(no|nope|don'?t|do not|cancel|stop)\b/i;
-
-/** Someone replied to an offer. Only the post's author can accept it. */
-async function answerOffer(reply: Comment, config: Settings): Promise<void> {
-  const offerId = reply.parentId as T1;
-  await store.withLock(`offer:${offerId}`, 30, async () => {
-    const offer = await store.getOffer(offerId);
-    const post = offer && (await findPost(offer.postId));
-    if (!post || (await store.getEntryBySource(post.id))) return;
-    if (!post.authorId || reply.authorId !== post.authorId) return;
-
-    const edit = (text: string) =>
-      attempt('edit offer', async () => (await reddit.getCommentById(offerId)).edit({ text }));
-
-    const answers = `${offer.answers}\n${reply.body}`.trim();
-    const project = readPost(post, config, answers);
-    const answered = readSubmission(reply.body, config.fields).usesTemplate;
-    if (!answered && NO.test(reply.body)) {
-      await store.closeOffer(offerId);
-      await edit("Alright, your project won't be added.");
-      return;
-    }
-    if (!answered && !YES.test(reply.body)) return;
-    if (project.missing.length) {
-      const text = `Almost there! Please reply to this comment and fill in:\n\n${missingLines(project.missing, config)}`;
-      const question = await say(reply.id, text);
-      await store.saveOffer(question.id, { postId: post.id, answers });
-      await store.saveOffer(offerId, { postId: post.id, answers });
-      return;
-    }
-
-    const round = await store.getCurrentRound();
-    if (!round?.postId || round.status !== 'open' || Date.now() >= round.endsAt) {
-      await store.addWaitingReply(reply.id); // the next round is about to open
-      return;
-    }
-    const conflict = await findConflict({ id: '', authorId: post.authorId }, project, round, config);
-    if (conflict) {
-      await store.closeOffer(offerId);
-      await edit(conflict);
-      return;
-    }
-
-    const entry = await addPost(post, project, round, config);
-    await store.closeOffer(offerId);
-    await edit(
-      `Your project is now [in the megathread](${commentUrl(round.postId, entry.id)}). To take it out again, reply **remove** to the comment there.`
-    );
-  });
-}
-
-/** Put a post into the megathread as the app's comment, mentioning its author */
-async function addPost(post: Post, project: Submission, round: Round, config: Settings): Promise<Entry> {
-  const [title, ...others] = config.fields;
-  const link = others.find(isLinkField);
-  const description = others.find((f) => f !== link);
-  const lines = [
-    `* **${title?.label ?? 'Project'}:** ${escapeMarkdown(project.title)}`,
-    ...(project.link ? [`* **${link?.label ?? 'Link'}:** ${project.link}`] : []),
-    ...(project.summary ? [`* **${description?.label ?? 'Description'}:** ${escapeMarkdown(project.summary)}`] : []),
-  ];
-  const comment = await say(
-    round.postId!,
-    `New project by u/${post.authorName}, moved here from [their post](${postUrl(post.id)}) with their permission:\n\n${lines.join('\n')}\n\nu/${post.authorName}, reply **remove** if you want to take it out again.`
-  );
-  return saveEntry(comment, round, project, { id: post.authorId!, name: post.authorName }, post.id);
-}
-
-export async function addWaitingReplies(config: Settings): Promise<void> {
-  for (const id of await store.takeWaitingReplies()) {
-    const done = await tryOnce('accept waiting offer', async () => handleComment(await reddit.getCommentById(id), config));
-    if (!done && (await store.countUp(`waiting:${id}`, 24)) <= 5) await store.addWaitingReply(id);
-  }
 }
 
 // --- Events ----------------------------------------------------------------------------------------
@@ -478,8 +353,6 @@ export async function handleComment(comment: Comment, known?: Settings, visible?
     return;
   }
   if (isApp(comment.authorName) || !(visible ?? !isHidden(comment))) return;
-
-  if (await store.getOffer(comment.parentId)) return answerOffer(comment, known ?? (await loadSettings()));
 
   const parent = await store.getEntry(comment.parentId);
   if (parent && comment.authorId === parent.authorId && /^\W*(remove|delete)\W*$/i.test(comment.body)) {
@@ -519,7 +392,5 @@ export async function sweepOldRounds(): Promise<void> {
   const config = await loadSettings();
   for (const entry of await store.getEntries(round.id)) {
     await checkEntry(entry, round, config);
-    if (!entry.sourcePostId) continue;
-    if ((await findPost(entry.sourcePostId)) === null) await purgeEntry(entry);
   }
 }

@@ -10,8 +10,6 @@ export type Settings = {
   day: number;
   hour: number;
   timeZone: string;
-  fromComments: boolean;
-  fromPosts: boolean;
   /** Projects are added with the form, other top-level comments in the megathread are removed */
   onlyForm: boolean;
   threadTitle: string;
@@ -68,7 +66,6 @@ export function parseSettings(raw: Record<string, unknown>): Settings {
 
   const day = Number(select('day', '5'));
   const timeZone = text('timeZone', 'Europe/Berlin');
-  const source = select('source', 'both');
   const fields = parseFields(text('fields', FIELDS));
 
   return {
@@ -76,8 +73,6 @@ export function parseSettings(raw: Record<string, unknown>): Settings {
     day: Number.isInteger(day) && day >= 0 && day <= 6 ? day : 5,
     hour: num('hour', 0, 0, 23),
     timeZone: isTimeZone(timeZone) ? timeZone : 'UTC',
-    fromComments: source !== 'posts',
-    fromPosts: source !== 'comments',
     onlyForm: bool('onlyForm', true),
     threadTitle: text('threadTitle', THREAD_TITLE),
     threadText: text('threadText', THREAD_TEXT),

@@ -2,9 +2,9 @@
 // and one comment per project below, where people discuss it. Every step can be repeated, so whatever gets
 // interrupted is finished by the next tick.
 import { context, reddit, type Post } from '@devvit/web/server';
-import { HOW_TO_COMMENT, HOW_TO_FORM, HOW_TO_POST } from './defaults';
+import { HOW_TO_COMMENT, HOW_TO_FORM } from './defaults';
 import { checkWaitingPosts } from './detection';
-import { addWaitingReplies, syncThread } from './projects';
+import { syncThread } from './projects';
 import { findFlairId, findLostPost, findPost, postUrl, say } from './reddit';
 import { attempt, tryOnce } from './retry';
 import { fill, loadSettings, type Settings } from './settings';
@@ -33,7 +33,7 @@ const placeholders = (round: Round, config: Settings) => ({
 
 function introText(round: Round, config: Settings): string {
   const values = placeholders(round, config);
-  const howto = !config.fromComments ? HOW_TO_POST : config.onlyForm ? HOW_TO_FORM : HOW_TO_COMMENT;
+  const howto = config.onlyForm ? HOW_TO_FORM : HOW_TO_COMMENT;
   return fill(config.threadText, { ...values, howto: fill(howto, values) }).slice(0, 10_000);
 }
 
@@ -217,7 +217,6 @@ export async function tick(full: boolean): Promise<void> {
       await updateIntro(round, config);
       await attempt('read megathread', () => syncThread(round!, config));
     }
-    await addWaitingReplies(config);
     await checkWaitingPosts(config);
   });
 }

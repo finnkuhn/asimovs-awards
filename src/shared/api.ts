@@ -52,7 +52,7 @@ export type InitResponse = {
   username: string | null;
   round: RoundView | null;
   entries: EntryView[];
-  /** What the form for a new project asks for. Empty if projects can't be added in the app. */
+  /** What the form for a new project asks for. */
   fields: FieldView[];
   /** The user's wins that can still be published */
   wins: WinView[];
