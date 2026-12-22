@@ -229,14 +229,14 @@
           "threadTitle": {
             "type": "string",
             "label": "Title",
-            "helpText": "You can use {date}.",
+            "helpText": "You can use {date}. Keep the first part the same every week, so people can find past megathreads with the search.",
             "defaultValue": "New Project Megathread - Week of {date}"
           },
           "threadText": {
             "type": "paragraph",
             "label": "Pinned comment",
-            "helpText": "The app fills the post itself, so this text is pinned as the first comment. {howto} explains how to add a project. You can also use {template}, {day}, {date}, {count} and {subreddit}. Changes show up within a few minutes.",
-            "defaultValue": "Welcome to the **New Project Megathread!**\n\nThis weekly thread is the official home for sharing your new projects (younger than three months) with the community.\n\nTo keep the subreddit feed from being overwhelmed (particularly with the rapid influx of AI-generated projects) all new projects can only be posted here.\n\n**How this thread works:**\n\n* **A new thread will be posted every {day}.**\n* **You can post here ANY day of the week.** You do not have to wait until {day} to share your new project.\n* **Standalone new project posts will be removed**, and you'll be asked if you want yours moved here.\n* **Vote for your favorites in the post above.** At the end of the week, the top {count} projects get their own post. Upvotes on the comments don't count.\n\nTo find past New Project Megathreads just use the [search](https://www.reddit.com/r/{subreddit}/search/?q=%22New%20Project%20Megathread%20-%22&type=posts&sort=new).\n\n## Posting a New Project\n\n{howto}\n\nPlease keep our rules on self promotion in mind as well.\n\nCheers,\n\nThe r/{subreddit} mod team",
+            "helpText": "Pinned and locked under the post. {howto} says how to add a project. You can also use {template}, {day}, {date}, {count} and {subreddit}. Changes show up within a few minutes.",
+            "defaultValue": "This is the place for new projects (younger than three months).\n\n* **Add yours:** {howto}\n* **Vote** in the post above. Every {day}, the top {count} get their own post. Upvotes on comments don't count.\n* **Discuss** a project by replying to its comment.\n\n[Past megathreads](https://www.reddit.com/r/{subreddit}/search/?q=%22New%20Project%20Megathread%20-%22&type=posts&sort=new) | Please keep our rules on self-promotion in mind.",
             "validationEndpoint": "/internal/settings/thread-text"
           },
           "threadFlair": {

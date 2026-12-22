@@ -24,6 +24,7 @@ const placeholders = (round: Round, config: Settings) => ({
   count: config.winnerCount,
   subreddit: context.subredditName,
   template: renderTemplate(config.fields),
+  questions: config.fields.map((field) => field.label).join(', '),
 });
 
 function introText(round: Round, config: Settings): string {
@@ -43,6 +44,7 @@ async function updateIntro(round: Round, config: Settings): Promise<void> {
     if (intro) await (await reddit.getCommentById(intro.id)).edit({ text });
     const id = intro?.id ?? (await say(postId, text, { pin: true, lock: true })).id;
     await store.setIntro(round.id, { id, text });
+    console.log(`[ROUND ${round.id}] ${intro ? 'Updated' : 'Posted'} the pinned comment (${text.length} characters)`);
   });
 }
 

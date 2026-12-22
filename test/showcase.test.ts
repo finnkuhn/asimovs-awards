@@ -80,8 +80,9 @@ asAuthor('the megathread appears right after installing, pinned and explained, a
   const [intro] = world.comments;
   expect(intro).toMatchObject({ parentId: thread!.id, authorName: APP });
   expect(intro!.distinguish).toHaveBeenCalledWith(true);
-  expect(intro!.body).toContain('**A new thread will be posted every Friday.**');
-  expect(intro!.body).toContain('* **AI Involvement:** (Please be transparent.)');
+  expect(intro!.lock).toHaveBeenCalled();
+  expect(intro!.body).toContain('Every Friday, the top 3 get their own post.');
+  expect(intro!.body.length).toBeLessThan(700);
   expect(intro!.body).not.toMatch(/\{\w+\}/);
 
   setTime(Date.parse('2026-12-31T22:59Z'));
@@ -510,7 +511,7 @@ for (const byApp of [true, false]) {
 withForm('the pinned comment explains the form and follows the settings', async () => {
   const { world, round } = await setUp();
   const intro = world.comments[0]!;
-  expect(intro.body).toContain('Choose **Add project** in the post above. The form asks for');
+  expect(intro.body).toContain('Choose **Add project** in the post above. Other');
   await tick(true);
   expect(intro.edit).not.toHaveBeenCalled();
   await store.setIntro(round.id, { id: intro.id as store.T1, text: 'an older text' });

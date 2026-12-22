@@ -5,7 +5,6 @@ import type { EntryView, VoteResponse } from '../shared/api';
 import { plural, post, report, short, timeAgo } from './server';
 
 const PATHS = {
-  up: 'M10 2.6 3 10.2h3.6v6.2c0 .5.4 1 1 1h4.8c.6 0 1-.5 1-1v-6.2H17L10 2.6Z',
   comment: 'M10 2.5a7.5 7.5 0 0 0-6.6 11L2.6 17.4l3.9-.8A7.5 7.5 0 1 0 10 2.5Z',
   link: 'M8.3 11.7a3.2 3.2 0 0 0 4.6 0l3-3a3.2 3.2 0 1 0-4.6-4.6l-1 1M11.7 8.3a3.2 3.2 0 0 0-4.6 0l-3 3a3.2 3.2 0 1 0 4.6 4.6l1-1',
   back: 'M16.5 10h-13M9 4.5 3.5 10 9 15.5',
@@ -13,13 +12,13 @@ const PATHS = {
   trophy: 'M6 3h8v4.5a4 4 0 0 1-8 0V3ZM6 4.5H3.2c0 2.6 1 4 3 4.3M14 4.5h2.8c0 2.6-1 4-3 4.3M10 11.5V15M6.8 17h6.4',
 };
 
-export const Icon = ({ name, filled }: { name: keyof typeof PATHS; filled?: boolean }) => (
-  <svg className="icon" viewBox="0 0 20 20" aria-hidden="true" data-filled={filled}>
+export const Icon = ({ name }: { name: keyof typeof PATHS }) => (
+  <svg className="icon" viewBox="0 0 20 20" aria-hidden="true">
     <path d={PATHS[name]} />
   </svg>
 );
 
-/** The vote pill. It says "votes" so nobody takes it for the comment's score on Reddit. */
+/** Votes are not upvotes, so they look different on purpose: a ballot box instead of an arrow, and no orange. */
 export function Vote(props: {
   entry: EntryView;
   open: boolean;
@@ -28,13 +27,12 @@ export function Vote(props: {
 }) {
   const { entry, open, loggedIn, onChange } = props;
   const [busy, setBusy] = useState(false);
-  const label = entry.votes === null ? 'Vote' : `${short(entry.votes)} ${entry.votes === 1 ? 'vote' : 'votes'}`;
 
   if (!open || entry.mine) {
     return (
-      <span className="pill still" data-voted={entry.voted} title={open ? "You can't vote for your own project" : undefined}>
-        <Icon name="up" filled={entry.voted} />
-        {entry.votes === null ? 'Yours' : <span aria-label={plural(entry.votes, 'vote')}>{label}</span>}
+      <span className="votes" title={open ? "You can't vote for your own project" : undefined}>
+        {entry.votes === null ? 'Your project' : `${short(entry.votes)} ${entry.votes === 1 ? 'vote' : 'votes'}`}
+        {entry.voted && ' (you voted)'}
       </span>
     );
   }
@@ -59,14 +57,17 @@ export function Vote(props: {
   return (
     <button
       type="button"
-      className="pill vote"
-      data-voted={entry.voted}
+      className="vote"
       aria-pressed={entry.voted}
       aria-label={`Vote for ${entry.title}${entry.votes === null ? '' : `, ${plural(entry.votes, 'vote')}`}`}
       onClick={() => void toggle()}
     >
-      <Icon name="up" filled={entry.voted} />
-      {label}
+      <svg className="ballot" viewBox="0 0 20 20" aria-hidden="true">
+        <rect x="2.5" y="2.5" width="15" height="15" rx="3.5" />
+        {entry.voted && <path d="m6 10.3 2.8 2.8 5.4-5.9" />}
+      </svg>
+      {entry.voted ? 'Voted' : 'Vote'}
+      {entry.votes !== null && <span className="vote-count">{short(entry.votes)}</span>}
     </button>
   );
 }

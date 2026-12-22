@@ -2,44 +2,21 @@
 
 export const THREAD_TITLE = 'New Project Megathread - Week of {date}';
 
-/** The pinned comment, since a post with an app has no text of its own */
-export const THREAD_TEXT = `Welcome to the **New Project Megathread!**
+/** The pinned comment. Short, because the app itself shows the projects, the form and the deadline. */
+export const THREAD_TEXT = `This is the place for new projects (younger than three months).
 
-This weekly thread is the official home for sharing your new projects (younger than three months) with the community.
+* **Add yours:** {howto}
+* **Vote** in the post above. Every {day}, the top {count} get their own post. Upvotes on comments don't count.
+* **Discuss** a project by replying to its comment.
 
-To keep the subreddit feed from being overwhelmed (particularly with the rapid influx of AI-generated projects) all new projects can only be posted here.
+[Past megathreads](https://www.reddit.com/r/{subreddit}/search/?q=%22New%20Project%20Megathread%20-%22&type=posts&sort=new) | Please keep our rules on self-promotion in mind.`;
 
-**How this thread works:**
-
-* **A new thread will be posted every {day}.**
-* **You can post here ANY day of the week.** You do not have to wait until {day} to share your new project.
-* **Standalone new project posts will be removed**, and you'll be asked if you want yours moved here.
-* **Vote for your favorites in the post above.** At the end of the week, the top {count} projects get their own post. Upvotes on the comments don't count.
-
-To find past New Project Megathreads just use the [search](https://www.reddit.com/r/{subreddit}/search/?q=%22New%20Project%20Megathread%20-%22&type=posts&sort=new).
-
-## Posting a New Project
-
-{howto}
-
-Please keep our rules on self promotion in mind as well.
-
-Cheers,
-
-The r/{subreddit} mod team`;
-
-/** {howto} in the pinned comment, depending on whether projects have to be added with the form */
-export const HOW_TO_FORM = `Choose **Add project** in the post above. The form asks for:
-
-{template}
-
-Your project is then posted as a comment here. Other top-level comments are removed, but you're welcome to reply to any project.`;
-
-export const HOW_TO_COMMENT = `Choose **Add project** in the post above, or use the following template in your top-level comment. Once every line is filled in, your project shows up in the post.
-
-{template}`;
-
-export const HOW_TO_POST = `Share your project as a normal post. It's removed there, and you're asked if you want to have it moved here. Other top-level comments are removed, but you're welcome to reply to any project.`;
+/** {howto} in the pinned comment, depending on how projects can be added */
+export const HOW_TO_FORM = 'Choose **Add project** in the post above. Other top-level comments are removed.';
+export const HOW_TO_COMMENT =
+  'Choose **Add project** in the post above, or comment here with these filled in: {questions}.';
+export const HOW_TO_POST =
+  "Share it as a normal post. It's removed there, and you're asked if you want it moved here. Other top-level comments are removed.";
 
 export const FIELDS = `Project Name*
 Repo/Website Link*: (GitHub, GitLab, Codeberg, etc.)
