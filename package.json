@@ -1,0 +1,37 @@
+{
+  "private": true,
+  "name": "asimovs-awards",
+  "version": "0.1.0",
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "scripts": {
+    "build": "node node_modules/vite/bin/vite.js build",
+    "dev": "node node_modules/devvit/bin/devvit.js playtest",
+    "login": "node node_modules/devvit/bin/devvit.js login",
+    "type-check": "node node_modules/typescript/bin/tsc --build",
+    "test": "node node_modules/vitest/vitest.mjs run",
+    "check": "npm run type-check && npm test && npm run build"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "dependencies": {
+    "@devvit/start": "0.15.9",
+    "@devvit/web": "0.15.9",
+    "@hono/node-server": "2.1.11",
+    "devvit": "0.15.9",
+    "hono": "5.0.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@devvit/test": "0.15.9",
+    "@types/node": "^24.13.3",
+    "@types/react": "19.3.1",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "typescript": "6.0.3",
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
+  }
+}

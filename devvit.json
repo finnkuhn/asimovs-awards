@@ -1,0 +1,219 @@
+{
+  "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
+  "name": "asimovs-awards",
+  "post": {
+    "dir": "dist/client",
+    "entrypoints": {
+      "default": { "entry": "src/client/preview.html", "height": "tall" },
+      "showcase": { "entry": "src/client/showcase.html" }
+    }
+  },
+  "server": { "dir": "dist/server", "entry": "index.cjs" },
+  "permissions": {
+    "redis": true,
+    "reddit": { "enable": true, "asUser": ["SUBMIT_POST", "SUBMIT_COMMENT"] }
+  },
+  "triggers": {
+    "onCommentSubmit": "/internal/triggers/comment-submit",
+    "onPostSubmit": "/internal/triggers/post-submit",
+    "onModAction": "/internal/triggers/mod-action",
+    "onPostDelete": "/internal/triggers/post-delete"
+  },
+  "scheduler": {
+    "tasks": {
+      "tick": { "endpoint": "/internal/scheduler/tick", "cron": "*/5 * * * *" },
+      "sweep": { "endpoint": "/internal/scheduler/sweep", "cron": "20 * * * *" }
+    }
+  },
+  "menu": {
+    "items": [
+      {
+        "label": "Showcase: start or open",
+        "description": "Start the weekly showcase, or go to the current round",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/start"
+      },
+      {
+        "label": "Showcase: end round now",
+        "description": "Close voting early and pick the winners",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/end"
+      },
+      {
+        "label": "Move to showcase",
+        "description": "Remove this post and let people vote on it in the showcase",
+        "location": "post",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/add-post"
+      }
+    ]
+  },
+  "forms": { "endRound": "/internal/form/end" },
+  "settings": {
+    "subreddit": {
+      "intake": {
+        "type": "group",
+        "label": "Which posts go to the showcase",
+        "helpText": "Moderators can also move any post by hand, with \"Move to showcase\" in the post's menu.",
+        "fields": {
+          "sourceAccounts": {
+            "type": "string",
+            "label": "Accounts that remove projects",
+            "helpText": "Usernames of the bots or moderators whose removal comments send a post to the showcase, separated by commas. These accounts also can't remove the showcase's own posts.",
+            "defaultValue": ""
+          },
+          "sourcePhrases": {
+            "type": "paragraph",
+            "label": "Phrases in their comments",
+            "helpText": "One per line. A post goes to the showcase when one of the accounts above comments on it with one of these phrases.",
+            "defaultValue": ""
+          },
+          "intakeFlairs": {
+            "type": "string",
+            "label": "Post flairs",
+            "helpText": "New posts with one of these flair texts are removed and go straight to the showcase. Separate them with commas.",
+            "defaultValue": ""
+          },
+          "maxPerAuthor": {
+            "type": "number",
+            "label": "Projects per author and round",
+            "defaultValue": 1
+          }
+        }
+      },
+      "rounds": {
+        "type": "group",
+        "label": "Weekly round",
+        "fields": {
+          "name": {
+            "type": "string",
+            "label": "Name of the showcase",
+            "defaultValue": "New Project Showcase"
+          },
+          "endDay": {
+            "type": "select",
+            "label": "Rounds end on",
+            "options": [
+              { "label": "Monday", "value": "1" },
+              { "label": "Tuesday", "value": "2" },
+              { "label": "Wednesday", "value": "3" },
+              { "label": "Thursday", "value": "4" },
+              { "label": "Friday", "value": "5" },
+              { "label": "Saturday", "value": "6" },
+              { "label": "Sunday", "value": "0" }
+            ],
+            "defaultValue": "0"
+          },
+          "endHour": {
+            "type": "number",
+            "label": "At this hour (UTC, 0 to 23)",
+            "helpText": "Changes to the day and hour apply from the next round on.",
+            "defaultValue": 18
+          },
+          "lateHours": {
+            "type": "number",
+            "label": "Hours before the end when new projects wait for the next round",
+            "helpText": "Gives late projects a full round to collect votes. 0 to 96.",
+            "defaultValue": 24
+          },
+          "stickyRound": {
+            "type": "boolean",
+            "label": "Pin the current round's post",
+            "defaultValue": true
+          },
+          "roundFlairId": {
+            "type": "string",
+            "label": "Flair template ID for the round's post",
+            "helpText": "Leave empty for no flair.",
+            "defaultValue": ""
+          }
+        }
+      },
+      "voting": {
+        "type": "group",
+        "label": "Voting",
+        "fields": {
+          "showVotes": {
+            "type": "boolean",
+            "label": "Show vote counts while voting is open",
+            "defaultValue": true
+          },
+          "minAccountAgeDays": {
+            "type": "number",
+            "label": "Minimum account age to vote (days)",
+            "defaultValue": 7
+          },
+          "minKarma": {
+            "type": "number",
+            "label": "Minimum karma to vote",
+            "defaultValue": 0
+          }
+        }
+      },
+      "winners": {
+        "type": "group",
+        "label": "Winners",
+        "fields": {
+          "winnerCount": {
+            "type": "number",
+            "label": "Winners per round",
+            "defaultValue": 3
+          },
+          "minVotes": {
+            "type": "number",
+            "label": "Votes needed to win",
+            "defaultValue": 3
+          },
+          "winnerMode": {
+            "type": "select",
+            "label": "How winners get their post",
+            "options": [
+              { "label": "The author can publish it", "value": "offer" },
+              { "label": "The app publishes it right away", "value": "auto" }
+            ],
+            "defaultValue": "offer"
+          },
+          "claimDays": {
+            "type": "number",
+            "label": "Days the author has to publish it",
+            "defaultValue": 7
+          },
+          "winnerFlairId": {
+            "type": "string",
+            "label": "Flair template ID for winners' posts",
+            "helpText": "Leave empty for no flair.",
+            "defaultValue": ""
+          }
+        }
+      },
+      "messages": {
+        "type": "group",
+        "label": "Messages",
+        "helpText": "Leave a message empty to use the default. You can use {name}, {url}, {title}, {count} and {subreddit}. The winner message also has {rank} and {days}.",
+        "fields": {
+          "addedComment": {
+            "type": "paragraph",
+            "label": "Comment on a post that joined the round",
+            "defaultValue": ""
+          },
+          "queuedComment": {
+            "type": "paragraph",
+            "label": "Comment on a post that waits for the next round",
+            "defaultValue": ""
+          },
+          "winnerMessage": {
+            "type": "paragraph",
+            "label": "Private message to winners who can publish their post",
+            "defaultValue": ""
+          }
+        }
+      }
+    }
+  },
+  "scripts": {
+    "dev": "node node_modules/vite/bin/vite.js build --watch",
+    "build": "node node_modules/vite/bin/vite.js build"
+  }
+}

@@ -1,0 +1,198 @@
+// Called by the web view. Everything here can be called by any user, so every request is checked.
+import { context, reddit } from '@devvit/web/server';
+import { Hono, type Context } from 'hono';
+import {
+  MAX_BODY_LENGTH,
+  MAX_TITLE_LENGTH,
+  type AddCommentRequest,
+  type AddCommentResponse,
+  type CommentsResponse,
+  type EntryView,
+  type ErrorResponse,
+  type InitResponse,
+  type PublishRequest,
+  type PublishResponse,
+  type VoteRequest,
+  type VoteResponse,
+  type WinView,
+} from '../../shared/api';
+import { addComment, getComments } from '../core/comments';
+import { setEntryState } from '../core/intake';
+import { loadSettings, type Settings } from '../core/settings';
+import * as store from '../core/store';
+import type { Entry, Round } from '../core/store';
+import { mentionsLink } from '../core/text';
+import { draftBody, publishWinner, UserError } from '../core/winners';
+
+export const api = new Hono();
+
+api.onError((error, c) => {
+  if (error instanceof UserError) return c.json<ErrorResponse>({ error: error.message }, 400);
+  console.error(`[ERROR] ${c.req.method} ${c.req.path}:`, error);
+  return c.json<ErrorResponse>({ error: 'Something went wrong. Please try again.' }, 500);
+});
+
+function requireUser(): string {
+  if (!context.userId) throw new UserError('Log in to Reddit to do that.');
+  return context.userId;
+}
+
+async function requireEntry(c: Context): Promise<{ entry: Entry; round: Round }> {
+  const entry = await store.getEntry(c.req.param('id') ?? '');
+  const round = entry && (await store.getRound(entry.round));
+  if (!entry || !round || entry.state !== 'active') {
+    throw new UserError('This project is no longer in the showcase.');
+  }
+  return { entry, round };
+}
+
+const isOpen = (round: Round) => round.status === 'open' && Date.now() < round.endsAt;
+
+async function requireVoter(userId: string, config: Settings): Promise<void> {
+  if (!config.minAccountAgeDays && !config.minKarma) return;
+  const flag = `voter:${userId}:${config.minAccountAgeDays}:${config.minKarma}`;
+  if (await store.getFlag(flag)) return;
+  const user = await reddit.getCurrentUser();
+  if (!user) throw new UserError('Log in to Reddit to do that.');
+  if (Date.now() - user.createdAt.getTime() < config.minAccountAgeDays * 86_400_000) {
+    throw new UserError(`Your account must be at least ${config.minAccountAgeDays} days old to vote here.`);
+  }
+  if (user.linkKarma + user.commentKarma < config.minKarma) {
+    throw new UserError(`You need at least ${config.minKarma} karma to vote here.`);
+  }
+  await store.cacheFlag(flag, '1', 24 * 60);
+}
+
+async function getWinViews(userId: string): Promise<WinView[]> {
+  const wins = await Promise.all(
+    (await store.getWins(userId)).map(async ({ entryId, until }): Promise<WinView | undefined> => {
+      const entry = await store.getEntry(entryId);
+      if (!entry || entry.state !== 'active' || entry.claim !== 'offered') return undefined;
+      return {
+        entryId,
+        title: entry.title,
+        body: draftBody(entry),
+        link: entry.link,
+        rank: entry.rank ?? 1,
+        claimUntil: until,
+      };
+    })
+  );
+  return wins.filter((win): win is WinView => win !== undefined);
+}
+
+api.get('/init', async (c) => {
+  const { userId, postId } = context;
+  const [config, current] = await Promise.all([loadSettings(), store.getCurrentRound()]);
+  // A post always shows its own round, so old posts turn into result pages
+  const shown = Number((context.postData as { round?: number } | undefined)?.round ?? current?.id ?? 0);
+  const round = shown === current?.id ? current : await store.getRound(shown);
+
+  let entries: EntryView[] = [];
+  if (round) {
+    const [all, votes, mine] = await Promise.all([
+      store.getEntries(round.id),
+      store.getVotes(round.id),
+      userId ? store.getMyVotes(round.id, userId) : new Set<string>(),
+    ]);
+    const countsVisible = config.showVotes || !isOpen(round);
+    entries = all
+      .filter((entry) => entry.state === 'active')
+      .map((entry) => ({
+        id: entry.id,
+        title: entry.title,
+        author: entry.author,
+        body: entry.body,
+        link: entry.link,
+        addedAt: entry.addedAt,
+        votes: countsVisible ? (votes.get(entry.id) ?? 0) : null,
+        comments: entry.comments,
+        voted: mine.has(entry.id),
+        mine: userId !== undefined && entry.authorId === userId,
+        rank: entry.rank,
+        winnerPostId: entry.winnerPostId,
+      }));
+  }
+
+  return c.json<InitResponse>({
+    name: config.name,
+    subreddit: context.subredditName,
+    username: context.username ?? null,
+    round: round
+      ? {
+          id: round.id,
+          status: isOpen(round) ? 'open' : 'closed',
+          endsAt: round.endsAt,
+          winnerCount: config.winnerCount,
+          minVotes: config.minVotes,
+        }
+      : null,
+    entries,
+    wins: userId ? await getWinViews(userId) : [],
+    currentPostId: current && current.postId !== postId ? current.postId : null,
+    winnersPublishedByApp: config.winnerMode === 'auto',
+  });
+});
+
+api.post('/entries/:id/vote', async (c) => {
+  const userId = requireUser();
+  const { entry, round } = await requireEntry(c);
+  const { on } = await c.req.json<VoteRequest>();
+  if (typeof on !== 'boolean') throw new UserError('Please try again.');
+  if (!isOpen(round)) throw new UserError('Voting for this round is over.');
+  if (entry.authorId === userId) throw new UserError("You can't vote for your own project.");
+  const config = await loadSettings();
+  if (on) await requireVoter(userId, config);
+
+  await store.setVote(round.id, entry.id, userId, on);
+  const votes = config.showVotes ? ((await store.getVotes(round.id)).get(entry.id) ?? 0) : null;
+  return c.json<VoteResponse>({ voted: on, votes });
+});
+
+api.get('/entries/:id/comments', async (c) => {
+  const { entry } = await requireEntry(c);
+  return c.json<CommentsResponse>({
+    comments: await getComments(entry),
+    canComment: context.userId !== undefined && entry.commentId !== null,
+  });
+});
+
+api.post('/entries/:id/comments', async (c) => {
+  requireUser();
+  const { entry, round } = await requireEntry(c);
+  const { text, parentId } = await c.req.json<AddCommentRequest>();
+  return c.json<AddCommentResponse>({ comment: await addComment(entry, round, text, parentId) });
+});
+
+api.post('/entries/:id/withdraw', async (c) => {
+  const userId = requireUser();
+  const { entry, round } = await requireEntry(c);
+  if (entry.authorId !== userId) throw new UserError('This is not your project.');
+  if (!isOpen(round)) throw new UserError('This round is already over.');
+  await setEntryState(entry, 'withdrawn');
+  return c.json({ ok: true });
+});
+
+api.post('/entries/:id/publish', async (c) => {
+  const userId = requireUser();
+  const { entry, round } = await requireEntry(c);
+  if (entry.authorId !== userId) throw new UserError('This is not your project.');
+  const win = (await store.getWins(userId)).find((w) => w.entryId === entry.id);
+  if (!win || entry.claim !== 'offered') throw new UserError('This offer is no longer open.');
+
+  const input = await c.req.json<PublishRequest>();
+  const title = typeof input.title === 'string' ? input.title.trim() : '';
+  const body = typeof input.body === 'string' ? input.body.trim() : '';
+  if (!title || title.length > MAX_TITLE_LENGTH) {
+    throw new UserError(`The title must have 1 to ${MAX_TITLE_LENGTH} characters.`);
+  }
+  if (!body || body.length > MAX_BODY_LENGTH) {
+    throw new UserError(`The text must have 1 to ${MAX_BODY_LENGTH} characters.`);
+  }
+  // People voted for this project, so the post has to be about it
+  if (entry.link && !mentionsLink(body, entry.link)) {
+    throw new UserError(`Keep the link to your project in the text: ${entry.link}`);
+  }
+  const postId = await publishWinner(entry, round, await loadSettings(), { title, body, runAs: 'USER' });
+  return c.json<PublishResponse>({ postId });
+});
