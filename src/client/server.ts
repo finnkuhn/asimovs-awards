@@ -1,7 +1,26 @@
 import { showToast } from '@devvit/web/client';
+import { useCallback, useEffect, useState } from 'react';
 import type { EntryView, ErrorResponse, InitResponse } from '../shared/api';
 
-export const loadShowcase = async () => read<InitResponse>(await fetch('/api/init'));
+const loadShowcase = async () => read<InitResponse>(await fetch('/api/init'));
+
+/** The showcase's data. It's read again when people come back, usually from the megathread. */
+export function useShowcase() {
+  const [data, setData] = useState<InitResponse | null>(null);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => loadShowcase().then(setData, () => setFailed(true)), []);
+  useEffect(() => {
+    const onReturn = () => {
+      if (document.visibilityState === 'visible') void load();
+    };
+    void load();
+    document.addEventListener('visibilitychange', onReturn);
+    return () => document.removeEventListener('visibilitychange', onReturn);
+  }, [load]);
+  const change = (id: string, changes: Partial<EntryView>) =>
+    setData((d) => d && { ...d, entries: d.entries.map((e) => (e.id === id ? { ...e, ...changes } : e)) });
+  return { data, setData, change, reload: load, failed: failed && !data };
+}
 
 export async function post<T>(path: string, body: unknown = {}): Promise<T> {
   return read<T>(

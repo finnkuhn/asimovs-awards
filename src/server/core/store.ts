@@ -47,8 +47,6 @@ export type Entry = {
   summary: string;
   body: string;
   addedAt: number;
-  /** Upvotes of the comment in the megathread, as of the last check while the round was open */
-  upvotes: number;
   comments: number;
   rank: number | null;
   claim: ClaimState | null;
@@ -146,6 +144,12 @@ export async function getRoundByThread(postId: string): Promise<Round | undefine
   return getRound(Number((await redis.get(threadKey(postId))) ?? 0));
 }
 
+export const getThreadText = (round: number) => redis.get(`v2:round:${round}:text`);
+
+export async function setThreadText(round: number, text: string): Promise<void> {
+  await redis.set(`v2:round:${round}:text`, text, { expiration: inDays(30) });
+}
+
 /** A closed round's data goes away by itself after ten weeks */
 export async function expireRound(id: number): Promise<void> {
   const keys = [roundKey(id), entriesKey(id), votesKey(id)];
@@ -177,7 +181,6 @@ export async function getEntry(id: string): Promise<Entry | undefined> {
     summary: h.summary ?? '',
     body: h.body ?? '',
     addedAt: Number(h.addedAt),
-    upvotes: Number(h.upvotes ?? 0),
     comments: Math.max(0, Number(h.comments ?? 0)),
     rank: h.rank ? Number(h.rank) : null,
     claim: (h.claim as ClaimState) || null,
@@ -249,6 +252,10 @@ export type Offer = {
   answers: string;
 };
 
+/** Set while a user's project is being posted, so its comment isn't mistaken for one that skipped the form */
+export const markPosting = (userId: string) => setFlag(`posting:${userId}`, '1', 2);
+export const isPosting = async (userId: string) => (await getFlag(`posting:${userId}`)) !== undefined;
+
 export async function saveOffer(commentId: string, offer: Offer): Promise<void> {
   await redis.set(offerKey(commentId), JSON.stringify(offer), { expiration: inDays(30) });
 }
@@ -294,12 +301,6 @@ export async function getVotes(round: number): Promise<Map<string, number>> {
 
 export async function getMyVotes(round: number, userId: string): Promise<Set<string>> {
   return new Set(Object.keys((await redis.hGetAll(myVotesKey(round, userId))) ?? {}));
-}
-
-/** Votes in the showcase plus, if the subreddit wants that, upvotes in the megathread */
-export async function countVotes(entries: Entry[], round: number, withUpvotes: boolean): Promise<Map<string, number>> {
-  const votes = await getVotes(round);
-  return new Map(entries.map((e) => [e.id, (votes.get(e.id) ?? 0) + (withUpvotes ? e.upvotes : 0)]));
 }
 
 // --- Wins --------------------------------------------------------------------------------------

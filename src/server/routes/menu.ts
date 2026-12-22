@@ -106,8 +106,8 @@ validation.post('/fields', async (c) => {
 validation.post('/thread-body', async (c) => {
   const { value } = await c.req.json<SettingsValidationRequest<string>>();
   return c.json<SettingsValidationResponse>(
-    !value?.trim() || value.includes('{template}')
+    !value?.trim() || /\{(howto|template|showcase)\}/.test(value)
       ? { success: true }
-      : { success: false, error: 'Add {template} where the template should appear.' }
+      : { success: false, error: 'Add {howto} where the text should explain how to add a project.' }
   );
 });

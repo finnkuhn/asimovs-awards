@@ -54,6 +54,7 @@ function makeComment(fields: Record<string, unknown>) {
     edit: vi.fn(async (o: { text: string }) => void (comment.body = o.text)),
     lock: vi.fn(async () => {}),
     distinguish: vi.fn(async () => {}),
+    remove: vi.fn(async () => void (comment.removed = true)),
     delete: vi.fn(async () => void (comment.authorName = '[deleted]')),
   };
   return comment;
@@ -64,6 +65,10 @@ export function fakeReddit() {
   if (!APP) throw new Error('The test harness has no app name');
   const posts = new Map<string, FakePost>();
   const comments: FakeComment[] = [];
+  const banned: string[] = [];
+  const moderators: string[] = [];
+  /** Fields for the next comment that's submitted */
+  const nextComment: Record<string, unknown> = {};
   const messages: { to: string; subject: string; text: string }[] = [];
   let next = 1;
 
@@ -95,8 +100,15 @@ export function fakeReddit() {
       postId: o.id.startsWith('t3_') ? o.id : comments.find((c) => c.id === o.id)!.postId,
       body: o.text,
       runAs: o.runAs ?? 'APP',
+      ...Object.fromEntries(Object.entries(nextComment).map(([k, v]) => (delete nextComment[k], [k, v]))),
     })
   );
+  mock('getBannedUsers', (o: { username: string }) => ({
+    all: async () => banned.filter((name) => name === o.username),
+  }));
+  mock('getUserByUsername', async (name: string) => ({
+    getModPermissionsForSubreddit: async () => (moderators.includes(name) ? ['all'] : []),
+  }));
   mock('getPostById', async (id: string) => posts.get(id));
   mock('getCommentById', async (id: string) => comments.find((c) => c.id === id));
   mock('getComments', (o: { postId: string }) => ({
@@ -111,5 +123,5 @@ export function fakeReddit() {
   const user = { createdAt: new Date('2020-01-01'), linkKarma: 100, commentKarma: 100 };
   mock('getCurrentUser', async () => user);
 
-  return { posts, comments, messages, user, addPost, addComment, submitPost, remove, setPostFlair };
+  return { banned, moderators, nextComment, posts, comments, messages, user, addPost, addComment, submitPost, remove, setPostFlair };
 }

@@ -483,18 +483,29 @@ article {
 }
 
 
-/* Creating a post */
-.publish {
+/* Adding a project and creating a post */
+.form {
   display: grid;
   gap: 16px;
   justify-items: start;
 }
-.publish label {
+.form label {
   display: grid;
   gap: 6px;
   width: 100%;
   color: var(--ink);
   font-weight: 600;
+}
+.form .hint,
+.form .optional {
+  font-weight: 400;
+}
+.form .hint {
+  max-width: 68ch;
+}
+.required {
+  margin-left: 2px;
+  color: var(--danger);
 }
 input,
 textarea {

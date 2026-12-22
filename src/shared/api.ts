@@ -1,7 +1,7 @@
 // Types shared by the server and the web view.
 
-/** incomplete: an edit left something out. withdrawn: by its author. removed: by a moderator or a filter. */
-export type EntryState = 'active' | 'incomplete' | 'withdrawn' | 'removed';
+/** incomplete: an edit left something out. removed: by a moderator or a filter. */
+export type EntryState = 'active' | 'incomplete' | 'removed';
 
 /** Where a winner is with their reward. */
 export type ClaimState = 'offered' | 'published';
@@ -44,25 +44,32 @@ export type RoundView = {
   threadUrl: string | null;
 };
 
+export type FieldView = { label: string; hint: string; required: boolean; kind: 'title' | 'link' | 'text' };
+
 export type InitResponse = {
   subreddit: string;
   username: string | null;
   round: RoundView | null;
   entries: EntryView[];
+  /** What the form for a new project asks for. Empty if projects can't be added in the app. */
+  fields: FieldView[];
   /** The user's wins that can still be published */
   wins: WinView[];
   /** The newest showcase, when this post shows an older one */
   currentUrl: string | null;
-  /** Upvotes in the megathread count as votes */
-  upvotesCount: boolean;
   winnersPublishedByApp: boolean;
 };
 
 export type VoteRequest = { on: boolean };
 export type VoteResponse = { voted: boolean; votes: number | null };
+/** The answers, in the order of the fields */
+export type AddRequest = { answers: string[] };
+export type AddResponse = { id: string; waiting: boolean };
 export type PublishRequest = { title: string; body: string };
 export type PublishResponse = { url: string };
 export type ErrorResponse = { error: string };
 
 export const MAX_TITLE_LENGTH = 300;
+export const MAX_NAME_LENGTH = 200;
+export const MAX_COMMENT_LENGTH = 9_500;
 export const MAX_BODY_LENGTH = 40_000;

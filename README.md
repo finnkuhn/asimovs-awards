@@ -2,8 +2,8 @@
 
 A Reddit app for subreddits that don't want every new project as its own post, but don't want to bury them in a megathread either. Every week it makes two pinned posts:
 
-- a **megathread**, where people share their projects in the comments, using a template, and discuss them;
-- a **showcase**, an app that lists those projects and lets people vote on them.
+- a **showcase**, an app where people add their projects with a form and vote for others;
+- a **megathread**, where every project has its own comment and people discuss them.
 
 At the end of the week, the top 3 get their own post.
 
@@ -15,14 +15,12 @@ Both posts appear right after installing. New ones follow every week at the chos
 
 **Projects** get into the showcase in two ways. A setting allows either or both.
 
-- *A comment in the megathread.* Once every required line of the template is filled in, the project shows up in the showcase. If something is missing, the app replies and says what. The reply goes away once the comment is fixed.
+- *The form in the showcase.* It asks the questions from the settings and posts the answers as a comment in the megathread, from the author's account. Other top-level comments in the megathread are removed, with a reply that points to the form. Replies are always allowed, and so are moderators' comments. If a setting allows it, people can also add a project by commenting with the filled-in template.
 - *A new post that was removed.* When a moderation bot removes a new project, the app offers the author to move it. Nothing happens unless the author agrees in a reply, which also asks for anything the template needs and the post doesn't say. The app then adds the project to the megathread as a comment that mentions the author. The post stays removed.
 
-**The comment in the megathread decides.** Comments that are removed or held by a filter are not used until a moderator approves them. Editing a comment updates the project, and deleting it takes the project out. Authors can also remove their project in the showcase, or by replying "remove" to the app's comment.
+**The comment in the megathread decides.** If it's removed or held by a filter, the project isn't shown until a moderator approves it. Editing it updates the project, and deleting it takes the project out. Authors can also remove their project in the showcase, or by replying "remove" to its comment.
 
-**Voting** works in the feed and in the full view. Everyone sees the projects in a different order, so the first ones don't have an advantage. Comments open in the megathread.
-
-Upvotes on a project's comment in the megathread count as well, unless that's turned off in the settings. They are read when someone opens the showcase, at most every 15 seconds, and once more when the week ends. The upvote every comment starts with doesn't count, and downvotes only cancel out upvotes. Reddit doesn't say who upvoted a comment, so someone can vote in both places, and the minimum account age and karma only apply to votes in the showcase. Votes in the showcase don't change the comment's score, because apps can't vote on Reddit.
+**Voting** happens only in the showcase, in the feed or in the full view. Upvotes in the megathread don't count. Everyone sees the projects in a different order, so the first ones don't have an advantage. Authors can't vote for their own project, and a minimum account age and karma can be set.
 
 **Winners** get a private message and can create their post from their own account, after editing it if they like. It must still link to the project people voted for. Alternatively, the app can publish the posts itself.
 
@@ -65,4 +63,4 @@ The scripts call the tools by path instead of by name, because npm can't find th
 - `src/server/routes`: what Reddit and the web view call.
 - `src/client`: `preview` is the post in the feed, `showcase` the full view.
 
-Until Reddit has approved the app, winners' posts only come from the author's account if that's the app's owner. For everyone else they come from the app's account.
+Until Reddit has approved the app, projects and winners' posts only come from the author's account if that's the app's owner. For everyone else they come from the app's account, with the author's name in the text.

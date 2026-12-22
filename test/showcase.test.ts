@@ -1,21 +1,21 @@
 import { createDevvitTest } from '@devvit/test/server/vitest';
 import { redis } from '@devvit/web/server';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
-import type { InitResponse, PublishResponse, VoteResponse } from '../src/shared/api';
+import type { AddResponse, InitResponse, PublishResponse, VoteResponse } from '../src/shared/api';
 import { app } from '../src/server/app';
 import { sweepOldRounds } from '../src/server/core/projects';
 import { endNow, tick } from '../src/server/core/rounds';
 import * as store from '../src/server/core/store';
 import { APP, fakeReddit, type FakeComment, type FakePost } from './fakeReddit';
 
-const settings = { minVotes: 2, winnerFlair: 'winner', postFlairs: 'New Project' };
+const settings = { onlyForm: false, minVotes: 2, winnerFlair: 'winner', postFlairs: 'New Project' };
 // The current user is "author", who posts the projects, or "voter"
 const asAuthor = createDevvitTest({ userId: 't2_author', username: 'author', settings });
 const asVoter = createDevvitTest({ userId: 't2_voter', username: 'voter', settings });
 const auto = createDevvitTest({ settings: { ...settings, winnerMode: ['auto'] } });
 const off = createDevvitTest({ settings: { ...settings, active: false } });
 const onlyComments = createDevvitTest({ settings: { ...settings, source: ['comments'] } });
-const onlyShowcase = createDevvitTest({ settings: { ...settings, countUpvotes: false } });
+const withForm = createDevvitTest({ userId: 't2_author', username: 'author', settings: { ...settings, onlyForm: true } });
 const onlyPosts = createDevvitTest({ settings: { ...settings, source: ['posts'] } });
 
 const NOW = Date.parse('2026-12-28T12:00Z'); // a Monday
@@ -368,37 +368,6 @@ asVoter('votes count once, can be taken back, and stop at the end of the week', 
   expect((await call(url, { on: true })).status).toBe(400);
 });
 
-asVoter('upvotes in the megathread count until the week ends', async () => {
-  const { comment } = await setUp();
-  const [a, b, c] = [
-    await comment(),
-    await comment({ body: template('B', 'https://github.com/a/b'), authorId: 't2_b', authorName: 'b' }),
-    await comment({ body: template('C', 'https://github.com/a/c'), authorId: 't2_c', authorName: 'c' }),
-  ];
-  const votes = async (id: string) => (await init()).entries.find((e) => e.id === id)!.votes;
-  expect(await votes(a.id)).toBe(0); // everyone upvotes their own comment
-
-  [a.score, b.score, c.score] = [5, 3, -7];
-  expect(await votes(a.id)).toBe(0); // read moments ago
-  await redis.del('v2:flag:upvotes'); // 15 seconds later
-  expect([await votes(a.id), await votes(b.id), await votes(c.id)]).toEqual([4, 2, 0]);
-  expect((await call<VoteResponse>(`/api/entries/${b.id}/vote`, { on: true })).data.votes).toBe(3);
-
-  b.score = 6; // right before the end
-  await toEnd();
-  await tick(false);
-  expect([(await store.getEntry(b.id))!.rank, (await store.getEntry(a.id))!.rank]).toEqual([1, 2]);
-  b.score = 50;
-  await tick(true);
-  expect((await store.getEntry(b.id))!.upvotes).toBe(5);
-});
-
-onlyShowcase('upvotes can be left out', async () => {
-  const { comment } = await setUp();
-  await comment({ score: 10 });
-  expect((await init()).entries[0]!.votes).toBe(0);
-});
-
 asVoter('new accounts cannot vote, and strangers cannot touch a project', async () => {
   const { world, comment } = await setUp();
   const c = await comment();
@@ -411,14 +380,114 @@ asVoter('new accounts cannot vote, and strangers cannot touch a project', async 
   expect((await call(`/api/entries/${c.id}/publish`, { title: 'x', body: template() })).status).toBe(400);
 });
 
-asAuthor("authors can't vote for themselves but can take their project out for good", async () => {
+asAuthor("authors can't vote for themselves", async () => {
   const { comment } = await setUp();
   const c = await comment();
   expect((await call(`/api/entries/${c.id}/vote`, { on: true })).data.error).toContain('own project');
-  expect((await call(`/api/entries/${c.id}/withdraw`, {})).status).toBe(200);
+});
+
+// --- The form ---
+
+const ANSWERS = ['Stash', 'github.com/a/stash', 'Backs up.\n\nAI Involvement: tricky', 'Docker', 'None'];
+const add = (answers: unknown) => call<AddResponse>('/api/entries', { answers });
+
+withForm("the form posts a comment from the user's account and adds the project", async () => {
+  const { world, threadId, repliesTo } = await setUp();
+  expect((await init()).fields.map((f) => f.kind)).toEqual(['title', 'link', 'text', 'text', 'text']);
+  const { data } = await add(ANSWERS);
+  const [entry] = (await init()).entries;
+  expect(entry).toMatchObject({ id: data.id, title: 'Stash', link: 'https://github.com/a/stash', author: 'author', mine: true });
+  const c = world.comments.find((x) => x.id === data.id)!;
+  expect(c).toMatchObject({ runAs: 'USER', parentId: threadId });
+  expect(c.body).toContain('**AI Involvement:** None');
+
+  // Its event arrives like any other comment's
+  await trigger('comment-create', { comment: { id: c.id }, author: { name: 'author' } });
   setTime(NOW + 10 * 60_000);
   await tick(true);
+  expect(c.removed).toBe(false);
+  expect(repliesTo(c.id)).toHaveLength(0);
+  expect((await init()).entries).toHaveLength(1);
+
+  expect((await call(`/api/entries/${c.id}/withdraw`, {})).status).toBe(200);
   expect((await init()).entries).toEqual([]);
+  expect(c.removed || c.authorName === '[deleted]').toBe(true);
+});
+
+withForm('before approval by Reddit the app posts it and names the author', async () => {
+  const { world } = await setUp();
+  const { data } = await add(ANSWERS); // the fake Reddit posts as the app
+  const c = world.comments.find((x) => x.id === data.id)!;
+  expect(c.authorName).toBe(APP);
+  expect(c.body).toMatch(/^Project by u\/author\n/);
+  await tick(true);
+  expect((await init()).entries).toHaveLength(1);
+});
+
+withForm('the form checks what it gets', async () => {
+  const { world } = await setUp();
+  expect((await add(['Stash', 'soon', 'x', 'y', 'z'])).data.error).toContain('Repo/Website Link');
+  expect((await add('nonsense')).data.error).toContain('Project Name');
+  expect((await add(['A', 'https://a.b/c', 'x'.repeat(9_600), 'y', 'z'])).data.error).toContain('too long');
+  expect((await add(ANSWERS)).status).toBe(200);
+  expect((await add(ANSWERS)).data.error).toContain('already in');
+  world.banned.push('author');
+  expect((await add(['B', 'https://a.b/c', 'x', 'y', 'z'])).data.error).toContain("can't post");
+  await toEnd();
+  expect((await add(['B', 'https://a.b/c', 'x', 'y', 'z'])).data.error).toContain('week is over');
+  expect((await init()).entries).toHaveLength(1);
+});
+
+withForm('a project held by a filter waits for a moderator', async () => {
+  const { world, act } = await setUp();
+  world.nextComment.removed = true;
+  world.nextComment.authorName = 'author';
+  world.nextComment.authorId = 't2_author';
+  const { data } = await add(ANSWERS);
+  expect(data.waiting).toBe(true);
+  expect((await init()).entries).toEqual([]);
+  const c = world.comments.find((x) => x.id === data.id)!;
+  c.removed = false;
+  await act('approvecomment', c);
+  expect((await init()).entries).toHaveLength(1);
+});
+
+withForm('other top-level comments are removed and explained, except from moderators', async () => {
+  const { world, comment, act, repliesTo } = await setUp();
+  const c = await comment();
+  expect(c.removed).toBe(true);
+  expect(repliesTo(c.id)[0]!.body).toContain('**Add project**');
+  expect((await init()).entries).toEqual([]);
+
+  world.moderators.push('mod');
+  expect((await comment({ body: 'Rules reminder', authorName: 'mod', authorId: 't2_mod' })).removed).toBe(false);
+
+  const { data } = await add(ANSWERS);
+  const reply = await comment({ parentId: data.id, body: 'Nice one', authorName: 'x', authorId: 't2_x' });
+  expect(reply.removed).toBe(false);
+
+  // A moderator can overrule it
+  const other = await comment({ body: template('Other', 'https://github.com/a/other') });
+  other.removed = false;
+  other.approved = true;
+  await act('approvecomment', other);
+  setTime(NOW + 10 * 60_000);
+  await tick(true);
+  expect(other.removed).toBe(false);
+  expect((await init()).entries.map((e) => e.title).sort()).toEqual(['Other', 'Stash']);
+  expect(repliesTo(other.id)).toHaveLength(0);
+});
+
+withForm('the megathread explains the form and follows the settings', async () => {
+  const { world, round, threadId } = await setUp();
+  const thread = world.posts.get(threadId)!;
+  expect(thread.body).toContain('choose **Add project**. The form asks for');
+  expect(thread.body).not.toMatch(/\{\w+\}/);
+  await tick(true);
+  expect(thread.edit).not.toHaveBeenCalled();
+  await store.setThreadText(round.id, 'an older text');
+  await tick(true);
+  expect(thread.edit).toHaveBeenCalledTimes(1);
 });
 
 // --- The end of the week ---

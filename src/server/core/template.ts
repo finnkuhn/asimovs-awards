@@ -79,20 +79,33 @@ export function readSubmission(text: string, fields: Field[]): Submission {
     }
   }
 
-  const value = (field: Field | undefined) =>
-    field ? withoutHint((answers.get(field) ?? []).join('\n'), field.hint) : '';
-  const [titleField] = fields;
-  const linkField = fields.find((f) => f !== titleField && isLinkField(f));
-  const answer = value(linkField);
-  const link = findProjectLink(undefined, answer, true) ?? (linkField ? null : findProjectLink(undefined, text));
-  const others = fields.filter((f) => f !== titleField && f !== linkField && value(f));
+  const values = new Map([...answers].map(([field, lines]) => [field, withoutHint(lines.join('\n'), field.hint)]));
+  const submission = toSubmission(values, fields);
+  if (!submission.link && !linkFieldOf(fields)) submission.link = findProjectLink(undefined, text);
+  return submission;
+}
 
+const linkFieldOf = (fields: Field[]) => fields.find((f, i) => i > 0 && isLinkField(f));
+
+export function toSubmission(answers: Map<Field, string>, fields: Field[]): Submission {
+  const value = (field: Field | undefined) => (field && answers.get(field)) || '';
+  const [titleField] = fields;
+  const linkField = linkFieldOf(fields);
+  const link = findProjectLink(undefined, value(linkField), true);
+  const others = fields.filter((f) => f !== titleField && f !== linkField && value(f));
   return {
     title: excerpt(value(titleField), 200),
     link,
-    summary: excerpt(others[0] ? value(others[0]) : '', 300),
+    summary: excerpt(value(others[0]), 300),
     body: others.map((f) => `**${f.label}**\n\n${value(f)}`).join('\n\n'),
     missing: fields.filter((f) => f.required && (f === linkField ? !link : !value(f))).map((f) => f.label),
     usesTemplate: answers.size > 0,
   };
 }
+
+/** What the form asks for, and the comment it creates */
+export const fieldKind = (field: Field, fields: Field[]): 'title' | 'link' | 'text' =>
+  field === fields[0] ? 'title' : field === linkFieldOf(fields) ? 'link' : 'text';
+
+export const renderAnswers = (answers: Map<Field, string>): string =>
+  [...answers].filter(([, value]) => value).map(([field, value]) => `**${field.label}:** ${value}`).join('\n\n');

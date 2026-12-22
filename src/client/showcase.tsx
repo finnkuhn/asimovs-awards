@@ -1,33 +1,32 @@
 // The full view: every project, and the form winners use to create their post.
 import './styles.css';
-import { navigateTo, showToast } from '@devvit/web/client';
+import { navigateTo, showLoginPrompt, showToast } from '@devvit/web/client';
 import { StrictMode, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   MAX_BODY_LENGTH,
+  MAX_COMMENT_LENGTH,
+  MAX_NAME_LENGTH,
   MAX_TITLE_LENGTH,
+  type AddResponse,
   type EntryView,
   type InitResponse,
   type PublishResponse,
   type WinView,
 } from '../shared/api';
 import { Markdown } from './Markdown';
-import { byRank, hostOf, loadShowcase, plural, post, report, shuffled, timeLeft } from './server';
+import { byRank, hostOf, plural, post, report, shuffled, timeLeft, useShowcase } from './server';
 import { Byline, Icon, Pill, Vote } from './ui';
 
 type Sort = 'random' | 'new' | 'top';
-type View = { page: 'list' } | { page: 'entry'; id: string } | { page: 'publish'; win: WinView };
+type View = { page: 'list' } | { page: 'add' } | { page: 'entry'; id: string } | { page: 'publish'; win: WinView };
 
 function App() {
-  const [data, setData] = useState<InitResponse | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [view, setView] = useState<View>({ page: 'list' });
+  const { data, setData, change, reload, failed } = useShowcase();
+  const [view, setView] = useState<View>({ page: document.body.dataset.page === 'add' ? 'add' : 'list' });
   const [sort, setSort] = useState<Sort | null>(null);
   const [listScroll, setListScroll] = useState(0);
 
-  useEffect(() => {
-    loadShowcase().then(setData, () => setFailed(true));
-  }, []);
   useEffect(() => {
     window.scrollTo(0, view.page === 'list' ? listScroll : 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -36,14 +35,25 @@ function App() {
   if (failed) return <p className="message">The showcase couldn't load. Close it and try again.</p>;
   if (!data) return <p className="message" role="status">Loading projects…</p>;
 
-  const change = (id: string, changes: Partial<EntryView>) =>
-    setData((d) => d && { ...d, entries: d.entries.map((e) => (e.id === id ? { ...e, ...changes } : e)) });
   const show = (next: View) => {
     setListScroll(window.scrollY);
     setView(next);
   };
   const back = () => setView({ page: 'list' });
 
+  if (view.page === 'add') {
+    return (
+      <Add
+        data={data}
+        onBack={back}
+        onAdded={async ({ id, waiting }) => {
+          await reload();
+          setView(waiting ? { page: 'list' } : { page: 'entry', id });
+          showToast(waiting ? "Your project was added. It shows up once it's approved." : 'Your project was added.');
+        }}
+      />
+    );
+  }
   if (view.page === 'publish') return <Publish data={data} win={view.win} onBack={back} />;
   const entry = view.page === 'entry' ? data.entries.find((e) => e.id === view.id) : undefined;
   if (entry) {
@@ -56,7 +66,7 @@ function App() {
         onRemoved={() => {
           setData({ ...data, entries: data.entries.filter((e) => e.id !== entry.id) });
           back();
-          showToast('Your project was removed from the showcase.');
+          showToast('Your project was removed.');
         }}
       />
     );
@@ -67,8 +77,9 @@ function App() {
       sort={sort ?? (data.round?.open ? 'random' : 'top')}
       onSort={setSort}
       onOpen={(id) => show({ page: 'entry', id })}
-      onPublish={(win) => show({ page: 'publish', win })}
       onChange={change}
+      onAdd={() => (data.username ? show({ page: 'add' }) : showLoginPrompt())}
+      onPublish={(win) => show({ page: 'publish', win })}
     />
   );
 }
@@ -96,14 +107,15 @@ function List(props: {
   sort: Sort;
   onSort: (sort: Sort) => void;
   onOpen: (id: string) => void;
-  onPublish: (win: WinView) => void;
   onChange: (id: string, changes: Partial<EntryView>) => void;
+  onAdd: () => void;
+  onPublish: (win: WinView) => void;
 }) {
   const { data, sort } = props;
   const { round, entries } = data;
   const open = round?.open ?? false;
 
-  // Voting changes the counts, but shouldn't make projects jump around under the cursor
+  // Voting shouldn't make projects jump around under the cursor
   const order = useMemo(() => {
     const sorted =
       sort === 'random'
@@ -144,14 +156,14 @@ function List(props: {
             {!round
               ? 'The projects of this week are no longer stored.'
               : open
-                ? `Vote for every project you like. The top ${round.winnerCount} with at least ${plural(round.minVotes, 'vote')} ${data.winnersPublishedByApp ? 'get' : 'can create'} their own post.${data.upvotesCount ? ' Upvotes in the megathread count too.' : ''}`
+                ? `Vote for every project you like. The top ${round.winnerCount} with at least ${plural(round.minVotes, 'vote')} ${data.winnersPublishedByApp ? 'get' : 'can create'} their own post.`
                 : winners.length
                   ? 'These projects got the most votes.'
                   : 'No project got enough votes to win.'}
           </p>
         </div>
-        {open && round?.threadUrl && (
-          <button type="button" className="button" onClick={() => navigateTo(round.threadUrl!)}>
+        {open && data.fields.length > 0 && (
+          <button type="button" className="button" onClick={props.onAdd}>
             <Icon name="plus" />
             Add project
           </button>
@@ -193,7 +205,7 @@ function List(props: {
         </section>
       )}
       {entries.length === 0 && open && (
-        <p className="empty">No projects yet. Post yours in the megathread to be the first.</p>
+        <p className="empty">No projects yet. Add yours to be the first.</p>
       )}
     </main>
   );
@@ -247,13 +259,13 @@ function Entry(props: {
         )}
         {entry.mine && data.round?.open && !asking && (
           <button type="button" className="button plain" onClick={() => setAsking(true)}>
-            Remove from showcase
+            Remove project
           </button>
         )}
       </div>
       {asking && (
         <section className="win">
-          <p>Remove your project from this week's showcase? Its votes are lost.</p>
+          <p>Remove your project from the showcase and its comment from the megathread?</p>
           <div className="buttons">
             <button type="button" className="button danger" onClick={() => void remove()}>
               Remove
@@ -264,6 +276,104 @@ function Entry(props: {
           </div>
         </section>
       )}
+    </main>
+  );
+}
+
+function Add({ data, onBack, onAdded }: {
+  data: InitResponse;
+  onBack: () => void;
+  onAdded: (result: AddResponse) => Promise<void>;
+}) {
+  const { fields, round } = data;
+  const [answers, setAnswers] = useState(() => fields.map(() => ''));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!round?.open || fields.length === 0) {
+    return (
+      <main className="page">
+        <div className="entry-head">
+          <Back onBack={onBack} />
+          <h1>Add project</h1>
+        </div>
+        <p>You can't add a project here right now.</p>
+      </main>
+    );
+  }
+
+  const submit = async () => {
+    if (!data.username) return showLoginPrompt();
+    setBusy(true);
+    setError(null);
+    try {
+      await onAdded(await post<AddResponse>('/api/entries', { answers }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
+      setBusy(false);
+    }
+  };
+  const set = (i: number, value: string) => setAnswers((all) => all.map((a, j) => (i === j ? value : a)));
+  const complete = fields.every((field, i) => !field.required || answers[i]?.trim());
+
+  return (
+    <main className="page">
+      <div className="entry-head">
+        <Back onBack={onBack} />
+        <h1>Add project</h1>
+      </div>
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        {fields.map((field, i) => {
+          const shared = {
+            value: answers[i] ?? '',
+            required: field.required,
+            'aria-describedby': field.hint ? `hint-${i}` : undefined,
+            onChange: (e: { target: { value: string } }) => set(i, e.target.value),
+          };
+          return (
+            <label key={field.label}>
+              <span>
+                {field.label}
+                {field.required ? (
+                  <span className="required" aria-hidden="true">*</span>
+                ) : (
+                  <span className="weak optional"> (optional)</span>
+                )}
+              </span>
+              {field.hint && (
+                <span className="weak hint" id={`hint-${i}`}>
+                  {field.hint.replace(/^\((.*)\)$/s, '$1')}
+                </span>
+              )}
+              {field.kind === 'text' ? (
+                <textarea rows={3} maxLength={MAX_COMMENT_LENGTH} {...shared} />
+              ) : (
+                <input
+                  type="text"
+                  inputMode={field.kind === 'link' ? 'url' : 'text'}
+                  autoCapitalize={field.kind === 'link' ? 'none' : undefined}
+                  maxLength={field.kind === 'link' ? 2000 : MAX_NAME_LENGTH}
+                  {...shared}
+                />
+              )}
+            </label>
+          );
+        })}
+        {error && <p className="error" role="alert">{error}</p>}
+        <p className="weak">
+          This posts a comment in this week's megathread{data.username ? ` as u/${data.username}` : ''}. People can
+          reply to it there and vote for it here.
+        </p>
+        <button type="submit" className="button primary" disabled={busy || !complete}>
+          {busy ? 'Posting…' : 'Post project'}
+        </button>
+      </form>
     </main>
   );
 }
@@ -313,7 +423,7 @@ function Publish({ data, win, onBack }: { data: InitResponse; win: WinView; onBa
         Edit the text if you like. It will be posted in r/{data.subreddit} from your account, u/{data.username}.
       </p>
       <form
-        className="publish"
+        className="form"
         onSubmit={(e) => {
           e.preventDefault();
           void submit();

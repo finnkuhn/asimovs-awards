@@ -1,7 +1,8 @@
 // The weekly cycle. Each round has two posts: the megathread, where projects are posted and discussed, and the
-// showcase with the app, where people vote. Every step can be repeated, so whatever gets interrupted is finished
+// showcase with the app, where people add projects and vote. Every step can be repeated, so whatever gets interrupted is finished
 // by the next tick.
 import { context, reddit, type Post } from '@devvit/web/server';
+import { HOW_TO_COMMENT, HOW_TO_FORM, HOW_TO_POST } from './defaults';
 import { cleanUpFirstVersion } from './legacy';
 import { addWaitingReplies, syncThread } from './projects';
 import { findFlairId, findPost, postUrl, say } from './reddit';
@@ -26,6 +27,20 @@ const placeholders = (round: Round, config: Settings) => ({
   template: renderTemplate(config.fields),
 });
 
+function threadText(round: Round, config: Settings): string {
+  const values = placeholders(round, config);
+  const howto = !config.fromComments ? HOW_TO_POST : config.onlyForm ? HOW_TO_FORM : HOW_TO_COMMENT;
+  return fill(config.threadBody, { ...values, howto: fill(howto, values) });
+}
+
+/** Changes to the settings, or a new showcase, also show up in this week's megathread */
+async function updateThreadText(round: Round, config: Settings): Promise<void> {
+  const text = threadText(round, config);
+  if (!round.threadId || text === (await store.getThreadText(round.id))) return;
+  const post = await findPost(round.threadId);
+  if (post && (await attempt('update megathread text', () => post.edit({ text })))) await store.setThreadText(round.id, text);
+}
+
 async function finishPost(post: Post, config: Settings): Promise<void> {
   await store.markOwnPost(post.id);
   await attempt('approve post', () => post.approve());
@@ -48,7 +63,7 @@ async function openRound(round: Round, config: Settings): Promise<Round> {
       entry: 'default',
       postData: { round: round.id },
       textFallback: {
-        text: `Vote for the new projects you like best. The top ${config.winnerCount} get their own post. Open this post in the Reddit app or on reddit.com to vote.`,
+        text: `All new projects of this week. Vote for the ones you like best, and the top ${config.winnerCount} get their own post. Open this post in the Reddit app or on reddit.com to vote.`,
       },
       ...(await flair(config.showcaseFlair)),
     });
@@ -60,13 +75,14 @@ async function openRound(round: Round, config: Settings): Promise<Round> {
     const post = await reddit.submitPost({
       subredditName: context.subredditName,
       title: fill(config.threadTitle, placeholders(round, config)).slice(0, 300),
-      text: fill(config.threadBody, placeholders(round, config)),
+      text: threadText(round, config),
       sendreplies: false,
       ...(await flair(config.threadFlair)),
     });
     round.threadId = post.id;
     await store.saveRound(round);
     await finishPost(post, config);
+    await store.setThreadText(round.id, threadText(round, config));
     await attempt('sort megathread', () => post.setSuggestedCommentSort('NEW'));
   }
   round.status = 'open';
@@ -92,16 +108,13 @@ async function closeRound(round: Round, config: Settings): Promise<void> {
   round.status = 'closing';
   await store.saveRound(round);
 
-  const entries = (await store.getEntries(round.id)).filter((e) => e.state === 'active');
-  const votes = await store.countVotes(entries, round.id, config.countUpvotes);
+  const votes = await store.getVotes(round.id);
+  const entries = (await store.getEntries(round.id))
+    .filter((e) => e.state === 'active')
+    .map((e) => ({ ...e, votes: votes.get(e.id) ?? 0 }));
   const winners = entries.filter((e) => e.rank !== null).sort((a, b) => a.rank! - b.rank!);
-  const others = rankEntries(
-    entries
-      .filter((e) => e.rank === null)
-      .map((entry) => ({ id: entry.id, votes: votes.get(entry.id) ?? 0, addedAt: entry.addedAt, entry }))
-      .filter((e) => e.votes >= config.minVotes)
-  );
-  for (const { entry } of others.slice(0, Math.max(0, config.winnerCount - winners.length))) {
+  const others = rankEntries(entries.filter((e) => e.rank === null && e.votes >= config.minVotes));
+  for (const entry of others.slice(0, Math.max(0, config.winnerCount - winners.length))) {
     entry.rank = (winners.at(-1)?.rank ?? 0) + 1;
     await store.updateEntry(entry.id, { rank: entry.rank });
     winners.push(entry);
@@ -124,11 +137,11 @@ async function announce(round: Round, config: Settings, next?: Round): Promise<v
   const winners = (await store.getEntries(round.id))
     .filter((e) => e.rank !== null && e.state === 'active')
     .sort((a, b) => a.rank! - b.rank!);
-  const votes = await store.countVotes(winners, round.id, config.countUpvotes);
-  const list = winners.map((w) => {
-    const count = votes.get(w.id) ?? 0;
-    return `${w.rank}. **${escapeMarkdown(w.title)}** by u/${w.author} (${count} ${count === 1 ? 'vote' : 'votes'})`;
-  });
+  const votes = await store.getVotes(round.id);
+  const plural = (n: number) => `${n} ${n === 1 ? 'vote' : 'votes'}`;
+  const list = winners.map(
+    (w) => `${w.rank}. **${escapeMarkdown(w.title)}** by u/${w.author} (${plural(votes.get(w.id) ?? 0)})`
+  );
   const text = [
     list.length ? "**This week's winners:**" : '**This week is over.**',
     ...(list.length ? [list.join('\n')] : [`No project reached the ${config.minVotes} votes needed to win.`]),
@@ -177,11 +190,7 @@ async function replaceMissingPosts(round: Round, config: Settings): Promise<Roun
   }
   if (!thread) {
     round.postId = null;
-    return openRound(round, config).then(async (r) => {
-      const post = await findPost(r.threadId!);
-      if (post) await attempt('update link', () => post.edit({ text: fill(config.threadBody, placeholders(r, config)) }));
-      return r;
-    });
+    return openRound(round, config);
   }
   const old = round.postId ? await findPost(round.postId) : null;
   if (old) await attempt('delete showcase', () => old.delete());
@@ -219,6 +228,7 @@ export async function tick(full: boolean): Promise<void> {
     if (round.status !== 'open') return;
     if (full) {
       round = (await replaceMissingPosts(round, config)) ?? round;
+      await updateThreadText(round, config);
       await attempt('read megathread', () => syncThread(round!, config));
     }
     await addWaitingReplies(config);

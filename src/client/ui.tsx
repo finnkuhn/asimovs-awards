@@ -19,7 +19,7 @@ export const Icon = ({ name, filled }: { name: keyof typeof PATHS; filled?: bool
   </svg>
 );
 
-/** The vote pill. Like an upvote on Reddit, but it counts for the showcase. */
+/** The vote pill. It says "votes" so nobody takes it for the comment's score on Reddit. */
 export function Vote(props: {
   entry: EntryView;
   open: boolean;
@@ -28,7 +28,7 @@ export function Vote(props: {
 }) {
   const { entry, open, loggedIn, onChange } = props;
   const [busy, setBusy] = useState(false);
-  const label = entry.votes === null ? 'Vote' : short(entry.votes);
+  const label = entry.votes === null ? 'Vote' : `${short(entry.votes)} ${entry.votes === 1 ? 'vote' : 'votes'}`;
 
   if (!open || entry.mine) {
     return (

@@ -4,6 +4,8 @@ import { Hono, type Context } from 'hono';
 import {
   MAX_BODY_LENGTH,
   MAX_TITLE_LENGTH,
+  type AddRequest,
+  type AddResponse,
   type EntryView,
   type ErrorResponse,
   type InitResponse,
@@ -13,11 +15,12 @@ import {
   type VoteResponse,
   type WinView,
 } from '../../shared/api';
-import { refreshUpvotes, withdraw } from '../core/projects';
+import { addFromForm, purgeEntry } from '../core/projects';
 import { commentUrl, postUrl } from '../core/reddit';
 import { loadSettings, type Settings } from '../core/settings';
 import * as store from '../core/store';
 import type { Entry, Round } from '../core/store';
+import { fieldKind } from '../core/template';
 import { mentionsLink } from '../core/text';
 import { draftBody, publishWinner, UserError } from '../core/winners';
 
@@ -87,14 +90,9 @@ api.get('/init', async (c) => {
 
   let entries: EntryView[] = [];
   if (round) {
-    if (config.countUpvotes && isOpen(round)) {
-      // The showcase still opens if Reddit is slow or fails, just with the last known numbers
-      const refresh = refreshUpvotes(round).catch((e) => console.error('[ERROR] Reading upvotes:', e));
-      await Promise.race([refresh, new Promise((resolve) => setTimeout(resolve, 2000))]);
-    }
-    const all = await store.getEntries(round.id);
-    const [votes, mine] = await Promise.all([
-      store.countVotes(all, round.id, config.countUpvotes),
+    const [all, votes, mine] = await Promise.all([
+      store.getEntries(round.id),
+      store.getVotes(round.id),
       userId ? store.getMyVotes(round.id, userId) : new Set<string>(),
     ]);
     const countsVisible = config.showVotes || !isOpen(round);
@@ -132,11 +130,25 @@ api.get('/init', async (c) => {
         }
       : null,
     entries,
+    fields: config.fromComments
+      ? config.fields.map((field) => ({ ...field, kind: fieldKind(field, config.fields) }))
+      : [],
     wins: userId ? await getWinViews(userId) : [],
     currentUrl: current?.postId && current.postId !== postId ? postUrl(current.postId) : null,
-    upvotesCount: config.countUpvotes,
     winnersPublishedByApp: config.winnerMode === 'auto',
   });
+});
+
+api.post('/entries', async (c) => {
+  const id = requireUser();
+  const name = context.username;
+  const round = await store.getCurrentRound();
+  if (!name || !round?.threadId || !isOpen(round)) throw new UserError('This week is over. Open the current showcase instead.');
+  const config = await loadSettings();
+  if (!config.fromComments) throw new UserError('Projects can only be added as a post here.');
+  const { answers } = await c.req.json<AddRequest>();
+  const entry = await addFromForm({ id, name }, answers, round, config);
+  return c.json<AddResponse>({ id: entry.id, waiting: entry.state !== 'active' });
 });
 
 api.post('/entries/:id/vote', async (c) => {
@@ -150,9 +162,7 @@ api.post('/entries/:id/vote', async (c) => {
   if (on) await requireVoter(userId, config);
 
   await store.setVote(round.id, entry.id, userId, on);
-  const votes = config.showVotes
-    ? ((await store.countVotes([entry], round.id, config.countUpvotes)).get(entry.id) ?? 0)
-    : null;
+  const votes = config.showVotes ? ((await store.getVotes(round.id)).get(entry.id) ?? 0) : null;
   return c.json<VoteResponse>({ voted: on, votes });
 });
 
@@ -161,7 +171,7 @@ api.post('/entries/:id/withdraw', async (c) => {
   const { entry, round } = await requireEntry(c);
   if (entry.authorId !== userId) throw new UserError('This is not your project.');
   if (!isOpen(round)) throw new UserError('This week is already over.');
-  await withdraw(entry);
+  await purgeEntry(entry);
   return c.json({ ok: true });
 });
 

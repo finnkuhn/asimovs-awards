@@ -10,6 +10,9 @@
       },
       "showcase": {
         "entry": "showcase.html"
+      },
+      "add": {
+        "entry": "add.html"
       }
     }
   },
@@ -22,7 +25,8 @@
     "reddit": {
       "enable": true,
       "asUser": [
-        "SUBMIT_POST"
+        "SUBMIT_POST",
+        "SUBMIT_COMMENT"
       ]
     }
   },
@@ -151,14 +155,14 @@
           "source": {
             "type": "select",
             "label": "Where projects come from",
-            "helpText": "New posts are never moved without asking: the app offers it to the author, who has to agree in a reply. The post itself stays removed.",
+            "helpText": "In the app, people add projects with a form. New posts are never moved without asking: the app offers it to the author, who has to agree in a reply. The post itself stays removed.",
             "options": [
               {
-                "label": "Megathread comments and new posts",
+                "label": "The app and new posts",
                 "value": "both"
               },
               {
-                "label": "Only megathread comments",
+                "label": "Only the app",
                 "value": "comments"
               },
               {
@@ -168,10 +172,16 @@
             ],
             "defaultValue": "both"
           },
+          "onlyForm": {
+            "type": "boolean",
+            "label": "Only allow projects at the top level of the megathread",
+            "helpText": "Removes other top-level comments and tells their authors about the form. Replies are always allowed, and so are moderators' comments. If this is off, people can also add a project by commenting with the filled-in template.",
+            "defaultValue": true
+          },
           "fields": {
             "type": "paragraph",
-            "label": "Template",
-            "helpText": "One line per field: the name, then a colon and a hint. A * after the name makes it required. The first field is the project's name.",
+            "label": "Questions",
+            "helpText": "What the form asks, one per line: the name, then a colon and a hint. A * after the name makes it required. The first one is the project's name.",
             "defaultValue": "Project Name*\nRepo/Website Link*: (GitHub, GitLab, Codeberg, etc.)\nDescription*: (What does it do? What problem does it solve? What features are included? How is it beneficial for users who may try it?)\nDeployment*: (App must be released and available for users to download/try. App must have some minimal form of documentation explaining how to install or use your app. Is there a Docker image? Docker-compose example? How can I selfhost the app?)\nAI Involvement*: (Please be transparent.)",
             "validationEndpoint": "/internal/settings/fields"
           },
@@ -225,8 +235,8 @@
           "threadBody": {
             "type": "paragraph",
             "label": "Text",
-            "helpText": "{template} is replaced with the template and {showcase} with the link to the showcase. You can also use {day}, {date}, {count} and {subreddit}.",
-            "defaultValue": "Welcome to the **New Project Megathread!**\n\nThis weekly thread is the official home for sharing your new projects (younger than three months) with the community.\n\nTo keep the subreddit feed from being overwhelmed (particularly with the rapid influx of AI-generated projects) all new projects can only be posted here.\n\n**How this thread works:**\n\n* **A new thread will be posted every {day}.**\n* **You can post here ANY day of the week.** You do not have to wait until {day} to share your new project.\n* **Standalone new project posts will be removed** and moved to the current week's megathread.\n* **Vote for your favorites in the [showcase]({showcase}), or upvote them here.** At the end of the week, the top {count} projects get their own post.\n\nTo find past New Project Megathreads just use the [search](https://www.reddit.com/r/{subreddit}/search/?q=%22New%20Project%20Megathread%20-%22&type=posts&sort=new).\n\n## Posting a New Project\n\nPlease use the following template in your top-level comment. Once every line is filled in, your project shows up in the showcase.\n\n{template}\n\nPlease keep our rules on self promotion in mind as well.\n\nCheers,\n\nThe r/{subreddit} mod team",
+            "helpText": "{howto} explains how to add a project and {showcase} is the link to the showcase. You can also use {template}, {day}, {date}, {count} and {subreddit}. Changes show up in this week's megathread within a few minutes.",
+            "defaultValue": "Welcome to the **New Project Megathread!**\n\nThis weekly thread is the official home for sharing your new projects (younger than three months) with the community.\n\nTo keep the subreddit feed from being overwhelmed (particularly with the rapid influx of AI-generated projects) all new projects can only be posted here.\n\n**How this thread works:**\n\n* **A new thread will be posted every {day}.**\n* **You can post here ANY day of the week.** You do not have to wait until {day} to share your new project.\n* **Standalone new project posts will be removed** and moved to the current week's megathread.\n* **Vote for your favorites in the [showcase]({showcase}).** At the end of the week, the top {count} projects get their own post. Upvotes in this thread don't count.\n\nTo find past New Project Megathreads just use the [search](https://www.reddit.com/r/{subreddit}/search/?q=%22New%20Project%20Megathread%20-%22&type=posts&sort=new).\n\n## Posting a New Project\n\n{howto}\n\nPlease keep our rules on self promotion in mind as well.\n\nCheers,\n\nThe r/{subreddit} mod team",
             "validationEndpoint": "/internal/settings/thread-body"
           },
           "threadFlair": {
@@ -252,12 +262,6 @@
             "label": "Flair",
             "helpText": "The name of a post flair. Leave empty for none.",
             "defaultValue": ""
-          },
-          "countUpvotes": {
-            "type": "boolean",
-            "label": "Count upvotes in the megathread",
-            "helpText": "Adds the upvotes of a project's comment to its votes in the showcase. Reddit doesn't tell who upvoted, so people can vote in both places, and the limits below only apply to votes in the showcase.",
-            "defaultValue": true
           },
           "showVotes": {
             "type": "boolean",

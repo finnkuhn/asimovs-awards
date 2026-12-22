@@ -1,14 +1,23 @@
-// How projects get into the showcase: as a comment in the megathread, or as a removed post whose author agreed to
-// have it moved there. Either way there is one comment in the megathread per project, and that comment decides:
+// How projects get into the showcase: with the app's form, as a removed post whose author agreed to have it moved,
+// or, if the subreddit allows it, as a comment in the megathread. Either way there is one comment in the megathread per project, and that comment decides:
 // if it's removed the project is hidden, if it's approved the project is back, if it's deleted the project is gone.
-import { reddit, type Comment, type Post } from '@devvit/web/server';
+import { context, reddit, type Comment, type Post } from '@devvit/web/server';
 import { commentUrl, deleteComment, findPost, isApp, isGone, isHidden, postUrl, say } from './reddit';
+import { MAX_COMMENT_LENGTH } from '../../shared/api';
 import { attempt, withRetry } from './retry';
 import { loadSettings, type Settings } from './settings';
 import * as store from './store';
 import type { Entry, Round, T1 } from './store';
-import { isLinkField, readSubmission, renderTemplate, type Submission } from './template';
+import {
+  isLinkField,
+  readSubmission,
+  renderAnswers,
+  renderTemplate,
+  toSubmission,
+  type Submission,
+} from './template';
 import { escapeMarkdown, excerpt, findProjectLink, sameLink } from './text';
+import { UserError } from './winners';
 
 // --- Comments in the megathread --------------------------------------------------------------------
 
@@ -26,11 +35,9 @@ export async function syncComment(comment: Comment, round: Round, config: Settin
     }
     // Right after a moderator's action Reddit may still return the old state, so events pass the new one
     if (!(visible ?? !isHidden(comment))) {
-      if (entry && entry.state !== 'withdrawn') await setEntryState(entry, 'removed');
+      if (entry) await setEntryState(entry, 'removed');
       return;
     }
-    if (entry?.state === 'withdrawn') return;
-    if (entry && round.status === 'open') await saveUpvotes(entry, comment);
     if (isApp(comment.authorName) || round.status !== 'open') {
       // The app's own comments don't change, and after the end of a round neither do the others count
       if (entry?.state === 'removed') await setEntryState(entry, 'active');
@@ -38,9 +45,23 @@ export async function syncComment(comment: Comment, round: Round, config: Settin
     }
     if (!comment.authorId || comment.authorName.toLowerCase() === 'automoderator') return;
     if (config.botAccounts.includes(comment.authorName.toLowerCase())) return;
-    if (!config.fromComments) return;
 
     const project = readSubmission(comment.body, config.fields);
+    if (!entry) {
+      if (await store.isPosting(comment.authorId)) return; // the form is about to add it
+      // A moderator who approves a comment wants it to stay, and in the showcase if it describes a project
+      const wanted = visible || comment.approved;
+      if (config.onlyForm && !wanted) {
+        if (!(await isModerator(comment.authorName))) await sendToForm(comment, round, config);
+        return;
+      }
+      if ((config.onlyForm || !config.fromComments) && (!wanted || project.missing.length || !project.usesTemplate)) return;
+    }
+    if (entry && config.onlyForm && project.missing.length) {
+      // Edited into something unreadable: keep what was entered in the form
+      await setEntryState(entry, 'active');
+      return;
+    }
     // Someone just chatting: not a project, and no reason to bother them
     if (!project.usesTemplate && !findProjectLink(undefined, comment.body)) {
       if (entry) await setEntryState(entry, 'incomplete');
@@ -57,23 +78,7 @@ export async function syncComment(comment: Comment, round: Round, config: Settin
 
     const content = { title: project.title, link: project.link, summary: project.summary, body: project.body };
     if (!entry) {
-      await store.createEntry({
-        id: comment.id,
-        round: round.id,
-        state: 'active',
-        authorId: comment.authorId,
-        author: comment.authorName,
-        avatar: await getAvatar(comment.authorName),
-        ...content,
-        addedAt: Date.now(),
-        upvotes: upvotesOf(comment),
-        comments: 0,
-        rank: null,
-        claim: null,
-        winnerPostId: null,
-        sourcePostId: null,
-      });
-      console.log(`[PROJECT] ${comment.id} by u/${comment.authorName} joined round ${round.id}`);
+      await saveEntry(comment, round, project, { id: comment.authorId, name: comment.authorName });
     } else {
       const changed = Object.entries(content).some(([key, value]) => entry[key as keyof Entry] !== value);
       if (changed) await store.updateEntry(entry.id, content);
@@ -85,26 +90,100 @@ export async function syncComment(comment: Comment, round: Round, config: Settin
   });
 }
 
-/** Every comment starts with an upvote from its own author, which doesn't count. Downvotes can't go below zero. */
-const upvotesOf = (comment: Comment) => Math.max(0, comment.score - 1);
-
-async function saveUpvotes(entry: Entry, comment: Comment): Promise<void> {
-  const upvotes = upvotesOf(comment);
-  if (upvotes === entry.upvotes) return;
-  await store.updateEntry(entry.id, { upvotes });
-  console.log(`[VOTES] ${entry.id} has ${upvotes} upvote(s) in the megathread`);
+async function isModerator(username: string): Promise<boolean> {
+  const flag = `moderator:${username.toLowerCase()}`;
+  const known = await store.getFlag(flag);
+  if (known) return known === 'yes';
+  const user = await withRetry('get user', () => reddit.getUserByUsername(username));
+  const is = ((await user?.getModPermissionsForSubreddit(context.subredditName)) ?? []).length > 0;
+  await store.setFlag(flag, is ? 'yes' : 'no', 60);
+  return is;
 }
 
-/** There is no event for upvotes, so they are read when someone opens the showcase, at most every 15 seconds */
-export async function refreshUpvotes(round: Round): Promise<void> {
-  if (!round.threadId || (await store.getFlag('upvotes'))) return;
-  await store.setFlag('upvotes', '1', 0.25);
-  const comments = await reddit.getComments({ postId: round.threadId, depth: 1, limit: 500, sort: 'new' }).all();
-  const byId = new Map(comments.map((comment) => [comment.id, comment]));
-  for (const entry of await store.getEntries(round.id)) {
-    const comment = byId.get(entry.id);
-    if (comment && !isHidden(comment)) await saveUpvotes(entry, comment);
-  }
+/** Reddit can't lock only the top level of a thread, so comments there are removed and their authors told why */
+async function sendToForm(comment: Comment, round: Round, config: Settings): Promise<void> {
+  await withRetry('remove comment', () => comment.remove());
+  const form = round.postId ? `[showcase](${postUrl(round.postId)})` : 'showcase';
+  const how = config.fromComments
+    ? `To add yours, open the ${form} and choose **Add project**.`
+    : 'To add yours, share it as a normal post. You can then have it moved here.';
+  await setNotice(
+    comment.id,
+    `Your comment was removed because this thread only has projects at the top level.\n\n${how} To talk about a project, reply to its comment.`
+  );
+  console.log(`[THREAD] Removed ${comment.id} by u/${comment.authorName}: not added with the form`);
+}
+
+// --- The form --------------------------------------------------------------------------------------
+
+/**
+ * Add a project with the form. The comment comes from the user's own account, so they get its replies and karma.
+ * Until Reddit has approved the app it can only do that for its owner, and comments itself for everyone else.
+ */
+export async function addFromForm(
+  user: { id: string; name: string },
+  input: unknown,
+  round: Round,
+  config: Settings
+): Promise<Entry> {
+  const values = Array.isArray(input) ? input : [];
+  const answers = new Map(
+    config.fields.map((field, i) => [field, typeof values[i] === 'string' ? (values[i] as string).trim() : ''])
+  );
+  const project = toSubmission(answers, config.fields);
+  if (project.missing.length) throw new UserError(`Please fill in: ${project.missing.join(', ')}.`);
+  const text = renderAnswers(answers);
+  if (text.length > MAX_COMMENT_LENGTH) throw new UserError('This is too long for a comment. Please shorten it.');
+
+  const entry = await store.withLock(`add:${user.id}`, 30, async () => {
+    const conflict = await findConflict({ id: '', authorId: user.id }, project, round, config);
+    if (conflict) throw new UserError(conflict);
+    const banned = await reddit.getBannedUsers({ subredditName: context.subredditName, username: user.name }).all();
+    if (banned.length) throw new UserError("You can't post in this community.");
+
+    await store.markPosting(user.id);
+    const comment = await reddit.submitComment({ id: round.threadId!, text, runAs: 'USER' });
+    const byApp = isApp(comment.authorName);
+    const created = await saveEntry(comment, round, project, { id: user.id, name: user.name });
+    if (isHidden(comment)) await setEntryState(created, 'removed'); // held by a filter until a moderator approves it
+    if (byApp) {
+      await attempt('name the author', () => comment.edit({ text: `Project by u/${user.name}\n\n${text}` }));
+      await attempt('approve comment', () => comment.approve());
+    }
+    return created;
+  });
+  if (!entry) throw new UserError('Your project is already being posted.');
+  return entry;
+}
+
+async function saveEntry(
+  comment: Comment,
+  round: Round,
+  project: Submission,
+  author: { id: string; name: string },
+  sourcePostId: Entry['sourcePostId'] = null
+): Promise<Entry> {
+  const entry: Entry = {
+    id: comment.id,
+    round: round.id,
+    state: 'active',
+    authorId: author.id,
+    author: author.name,
+    avatar: await getAvatar(author.name),
+    title: project.title,
+    link: project.link,
+    summary: project.summary,
+    body: project.body,
+    addedAt: Date.now(),
+    comments: 0,
+    rank: null,
+    claim: null,
+    winnerPostId: null,
+    sourcePostId,
+  };
+  await store.createEntry(entry);
+  console.log(`[PROJECT] ${entry.id} by u/${author.name} joined round ${round.id}`);
+  return entry;
 }
 
 function askForMissing(missing: string[], usesTemplate: boolean, config: Settings): string {
@@ -212,15 +291,15 @@ export async function setEntryState(entry: Entry, state: Entry['state']): Promis
 
 /** Forget a project whose author deleted it, or doesn't want it in the showcase anymore */
 export async function purgeEntry(entry: Entry): Promise<void> {
-  if (entry.sourcePostId) await deleteComment(entry.id); // the app wrote it on the author's behalf
+  await attempt('take down comment', async () => {
+    const comment = await reddit.getCommentById(entry.id);
+    if (!comment || isGone(comment)) return;
+    // Only the author can delete their own comment, so the app removes it instead
+    if (isApp(comment.authorName)) await comment.delete();
+    else await comment.remove();
+  });
   await store.deleteEntry(entry);
   console.log(`[PROJECT] ${entry.id} was deleted`);
-}
-
-/** The author takes their project out. Their own comment stays in the megathread, the app's goes. */
-export async function withdraw(entry: Entry): Promise<void> {
-  if (entry.sourcePostId) await purgeEntry(entry);
-  else await setEntryState(entry, 'withdrawn');
 }
 
 // --- Removed posts ---------------------------------------------------------------------------------
@@ -270,7 +349,7 @@ export async function offerToAdd(post: Post, config: Settings, byModerator = fal
     : 'To agree, reply **yes** to this comment.';
   const comment = await say(
     post.id,
-    `This looks like a new project. I can add it to this week's ${thread} and showcase for you. People can vote on it there, and the top ${config.winnerCount} get their own post.\n\n${answer}\n\nYou can take it out again at any time. If you don't want this, just ignore this comment.`
+    `This looks like a new project. I can add it to this week's ${thread} and showcase for you. People can vote for it, and the top ${config.winnerCount} get their own post.\n\n${answer}\n\nYou can take it out again at any time. If you don't want this, just ignore this comment.`
   );
   await store.saveOffer(comment.id, { postId: post.id, answers: '' });
   console.log(`[OFFER] Asked u/${post.authorName} about ${post.id}`);
@@ -343,28 +422,7 @@ async function addPost(post: Post, project: Submission, round: Round, config: Se
     round.threadId!,
     `New project by u/${post.authorName}, moved here from [their post](${postUrl(post.id)}) with their permission:\n\n${lines.join('\n')}\n\nu/${post.authorName}, reply **remove** if you want to take it out again.`
   );
-  const entry: Entry = {
-    id: comment.id,
-    round: round.id,
-    state: 'active',
-    authorId: post.authorId!,
-    author: post.authorName,
-    avatar: await getAvatar(post.authorName),
-    title: project.title,
-    link: project.link,
-    summary: project.summary,
-    body: project.body,
-    addedAt: Date.now(),
-    upvotes: 0,
-    comments: 0,
-    rank: null,
-    claim: null,
-    winnerPostId: null,
-    sourcePostId: post.id,
-  };
-  await store.createEntry(entry);
-  console.log(`[PROJECT] ${post.id} by u/${post.authorName} joined round ${round.id} as ${entry.id}`);
-  return entry;
+  return saveEntry(comment, round, project, { id: post.authorId!, name: post.authorName }, post.id);
 }
 
 export async function addWaitingReplies(config: Settings): Promise<void> {
@@ -390,8 +448,8 @@ export async function handleComment(comment: Comment, known?: Settings, visible?
   if (await store.getOffer(comment.parentId)) return answerOffer(comment, known ?? (await loadSettings()));
 
   const parent = await store.getEntry(comment.parentId);
-  if (parent?.sourcePostId && comment.authorId === parent.authorId && /^\W*(remove|delete)\W*$/i.test(comment.body)) {
-    return withdraw(parent);
+  if (parent && comment.authorId === parent.authorId && /^\W*(remove|delete)\W*$/i.test(comment.body)) {
+    return purgeEntry(parent);
   }
   await store.addReply(comment.id, comment.parentId);
 }
@@ -416,7 +474,7 @@ export async function handleCommentGone(commentId: T1, deleted: boolean): Promis
     return;
   }
   if (deleted) await purgeEntry(entry);
-  else if (entry.state !== 'withdrawn') await setEntryState(entry, 'removed');
+  else await setEntryState(entry, 'removed');
 }
 
 /** Deleted accounts don't cause an event, so older rounds are checked one after the other as well */

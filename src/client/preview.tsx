@@ -1,18 +1,13 @@
 // The post as it appears in the feed. It must fit without scrolling. Reddit shows the title above it.
 import './styles.css';
-import { navigateTo, requestExpandedMode } from '@devvit/web/client';
-import { StrictMode, useEffect, useState } from 'react';
+import { requestExpandedMode } from '@devvit/web/client';
+import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { EntryView, InitResponse } from '../shared/api';
-import { byRank, loadShowcase, plural, shuffled, timeLeft } from './server';
+import { byRank, plural, shuffled, timeLeft, useShowcase } from './server';
 import { Icon, Vote } from './ui';
 
 function Preview() {
-  const [data, setData] = useState<InitResponse | null>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    loadShowcase().then(setData, () => setFailed(true));
-  }, []);
+  const { data, change, failed } = useShowcase();
 
   if (failed) return <p className="message">The showcase couldn't load. Refresh the page to try again.</p>;
   if (!data) return <p className="message" role="status">Loading projects…</p>;
@@ -21,9 +16,6 @@ function Preview() {
   const open = round?.open ?? false;
   const rows = open && round ? shuffled(entries, `${data.username}${round.endsAt}`) : byRank(entries);
   const win = wins[0];
-  const change = (id: string, changes: Partial<EntryView>) =>
-    setData((d) => d && { ...d, entries: d.entries.map((e) => (e.id === id ? { ...e, ...changes } : e)) });
-
   return (
     <main className="preview-card">
       <p className="status">
@@ -53,7 +45,7 @@ function Preview() {
         </ol>
       ) : (
         <p className="empty">
-          {open ? 'No projects yet. Post yours in the megathread to be the first.' : 'No project got enough votes this week.'}
+          {open ? 'No projects yet. Add yours to be the first.' : 'No project got enough votes this week.'}
         </p>
       )}
 
@@ -63,8 +55,8 @@ function Preview() {
           <button type="button" className="button primary" onClick={(e) => requestExpandedMode(e.nativeEvent, 'showcase')}>
             {win ? 'Create post' : entries.length > 0 ? `View ${plural(entries.length, 'project')}` : 'Open showcase'}
           </button>
-          {open && round?.threadUrl && !win && (
-            <button type="button" className="button" onClick={() => navigateTo(round.threadUrl!)}>
+          {open && data.fields.length > 0 && !win && (
+            <button type="button" className="button" onClick={(e) => requestExpandedMode(e.nativeEvent, 'add')}>
               <Icon name="plus" />
               Add project
             </button>
