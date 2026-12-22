@@ -274,7 +274,18 @@ button {
 .preview-text {
   display: grid;
   flex: 1;
+  align-content: center;
+  align-self: stretch;
   min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+@media (hover: hover) {
+  .preview-text:hover .preview-title {
+    text-decoration: underline;
+  }
 }
 .preview-text > * {
   overflow: hidden;

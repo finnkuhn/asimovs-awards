@@ -1,7 +1,7 @@
 // The full view: every project, and the form winners use to create their post.
 import './styles.css';
 import { navigateTo, showLoginPrompt, showToast } from '@devvit/web/client';
-import { StrictMode, useEffect, useMemo, useState } from 'react';
+import { StrictMode, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   MAX_BODY_LENGTH,
@@ -16,14 +16,25 @@ import {
 } from '../shared/api';
 import { Markdown } from './Markdown';
 import { byRank, hostOf, nominationsLeft, plural, post, report, shuffled, timeLeft, useShowcase } from './server';
+import { takeStart } from './start';
 import { Byline, Icon, Pill, Nominate } from './ui';
+
+const start = takeStart();
 
 type Sort = 'random' | 'new' | 'top';
 type View = { page: 'list' } | { page: 'add' } | { page: 'entry'; id: string } | { page: 'publish'; win: WinView };
 
 function App() {
   const { data, setData, change, reload, failed } = useShowcase();
-  const [view, setView] = useState<View>({ page: document.body.dataset.page === 'add' ? 'add' : 'list' });
+  const [view, setView] = useState<View>(
+    document.body.dataset.page === 'add' ? { page: 'add' } : start?.page === 'entry' ? start : { page: 'list' }
+  );
+  const firstWin = data?.wins[0];
+  useLayoutEffect(() => {
+    if (start?.page === 'publish' && firstWin) setView({ page: 'publish', win: firstWin });
+    // Only when the data arrives
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data === null]);
   const [sort, setSort] = useState<Sort | null>(null);
   const [listScroll, setListScroll] = useState(0);
 
