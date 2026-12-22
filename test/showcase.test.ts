@@ -471,6 +471,42 @@ withForm('other top-level comments are removed and explained, except from modera
   expect(repliesTo(other.id)).toHaveLength(0);
 });
 
+for (const byApp of [true, false]) {
+  const whose = byApp ? "the app's" : "the author's own";
+  withForm(`authors can delete a project that is ${whose} comment, in every way there is`, async () => {
+    const { world, comment } = await setUp();
+    const addOne = async () => {
+      if (!byApp) Object.assign(world.nextComment, { authorName: 'author', authorId: 't2_author' });
+      const { data } = await add(ANSWERS);
+      expect((await init()).entries).toHaveLength(1);
+      return world.comments.find((c) => c.id === data.id)!;
+    };
+    const expectGone = async (c: FakeComment) => {
+      setTime(Date.now() + 10 * 60_000);
+      await tick(true); // the regular check must not bring it back
+      expect((await init()).entries).toEqual([]);
+      expect(c.removed || c.authorName === '[deleted]').toBe(true);
+    };
+
+    const first = await addOne(); // the button in the app
+    expect((await call(`/api/entries/${first.id}/withdraw`, {})).status).toBe(200);
+    await expectGone(first);
+
+    const second = await addOne(); // replying "remove", which only works for the author
+    await comment({ parentId: second.id, body: 'remove', authorName: 'x', authorId: 't2_x' });
+    expect((await init()).entries).toHaveLength(1);
+    await comment({ parentId: second.id, body: 'Remove.' });
+    await expectGone(second);
+
+    const third = await addOne(); // deleting the comment on Reddit
+    await third.delete();
+    await trigger('comment-delete', { commentId: third.id, source: 1 });
+    await expectGone(third);
+
+    await addOne(); // and the same project can be added again
+  });
+}
+
 withForm('the pinned comment explains the form and follows the settings', async () => {
   const { world, round } = await setUp();
   const intro = world.comments[0]!;
