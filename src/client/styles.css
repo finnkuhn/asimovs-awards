@@ -271,7 +271,7 @@ button {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 64px;
+  min-height: 74px;
   border-bottom: 1px solid var(--line);
 }
 .preview-text {
@@ -295,8 +295,27 @@ button {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.preview-text .weak {
+.preview-summary {
+  font-size: 13px;
+  line-height: 18px;
+}
+.preview-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font-size: 12px;
+  line-height: 18px;
+}
+.stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.stat .icon {
+  width: 13px;
+  height: 13px;
 }
 .preview-title {
   color: var(--ink);

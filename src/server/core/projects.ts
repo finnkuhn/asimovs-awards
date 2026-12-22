@@ -31,6 +31,7 @@ export async function syncComment(comment: Comment, round: Round, config: Settin
       if (entry) await setEntryState(entry, 'removed');
       return;
     }
+    if (entry && round.status === 'open') await saveUpvotes(entry, comment);
     if (isApp(comment.authorName) || round.status !== 'open') {
       // The app's own comments don't change, and after the end of a round neither do the others count
       if (entry?.state === 'removed') await setEntryState(entry, 'active');
@@ -81,6 +82,24 @@ export async function syncComment(comment: Comment, round: Round, config: Settin
     // Clears it from the mod queue, and keeps other bots from picking it up
     if (config.approveComments && !comment.approved) await attempt('approve project', () => comment.approve());
   });
+}
+
+async function saveUpvotes(entry: Entry, comment: Comment): Promise<void> {
+  if (comment.score !== entry.upvotes) await store.updateEntry(entry.id, { upvotes: comment.score });
+}
+
+/** There is no event for upvotes. They're read every minute, and when someone opens the full view. */
+export async function refreshUpvotes(round: Round): Promise<void> {
+  if (!round.postId || (await store.getFlag('upvotes'))) return;
+  await store.setFlag('upvotes', '1', 0.25);
+  const entries = await store.getEntries(round.id);
+  if (entries.length === 0) return;
+  const comments = await reddit.getComments({ postId: round.postId, depth: 1, limit: 500, sort: 'new' }).all();
+  const byId = new Map(comments.map((comment) => [comment.id, comment]));
+  for (const entry of entries) {
+    const comment = byId.get(entry.id);
+    if (comment && !isHidden(comment)) await saveUpvotes(entry, comment);
+  }
 }
 
 async function isModerator(username: string): Promise<boolean> {
@@ -161,6 +180,7 @@ async function saveEntry(
     summary: project.summary,
     body: project.body,
     addedAt: Date.now(),
+    upvotes: comment.score,
     comments: 0,
     rank: null,
     claim: null,

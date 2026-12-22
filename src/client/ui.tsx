@@ -5,6 +5,7 @@ import type { EntryView, VoteResponse } from '../shared/api';
 import { plural, post, report, short, timeAgo } from './server';
 
 const PATHS = {
+  up: 'M10 2.6 3 10.2h3.6v6.2c0 .5.4 1 1 1h4.8c.6 0 1-.5 1-1v-6.2H17L10 2.6Z',
   comment: 'M10 2.5a7.5 7.5 0 0 0-6.6 11L2.6 17.4l3.9-.8A7.5 7.5 0 1 0 10 2.5Z',
   link: 'M8.3 11.7a3.2 3.2 0 0 0 4.6 0l3-3a3.2 3.2 0 1 0-4.6-4.6l-1 1M11.7 8.3a3.2 3.2 0 0 0-4.6 0l-3 3a3.2 3.2 0 1 0 4.6 4.6l1-1',
   back: 'M16.5 10h-13M9 4.5 3.5 10 9 15.5',
@@ -80,6 +81,20 @@ export const Pill = ({ icon, href, label, children }: {
     <Icon name={icon} />
     <span className="clip">{children}</span>
   </button>
+);
+
+/** Upvotes and comments as plain text, for the small rows in the feed */
+export const Activity = ({ entry }: { entry: EntryView }) => (
+  <>
+    <span className="stat" aria-label={plural(entry.upvotes, 'upvote')}>
+      <Icon name="up" />
+      {short(entry.upvotes)}
+    </span>
+    <span className="stat" aria-label={plural(entry.comments, 'comment')}>
+      <Icon name="comment" />
+      {short(entry.comments)}
+    </span>
+  </>
 );
 
 function Avatar({ src }: { src: string | null }) {

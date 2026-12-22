@@ -15,7 +15,7 @@ import {
   type WinView,
 } from '../shared/api';
 import { Markdown } from './Markdown';
-import { byRank, hostOf, nominationsLeft, plural, post, report, shuffled, timeLeft, useShowcase } from './server';
+import { byRank, hostOf, nominationsLeft, plural, post, report, short, shuffled, timeLeft, useShowcase } from './server';
 import { takeStart } from './start';
 import { Byline, Icon, Pill, Nominate } from './ui';
 
@@ -101,8 +101,15 @@ const Actions = ({ data, entry, onChange }: {
 }) => (
   <div className="pills">
     <Nominate entry={entry} open={data.round?.open ?? false} loggedIn={data.username !== null} onChange={onChange} />
+    <Pill
+      icon="up"
+      href={entry.url}
+      label={`${plural(entry.upvotes, 'upvote')} on the comment. Open it to upvote. Upvotes don't count as nominations.`}
+    >
+      {short(entry.upvotes)}
+    </Pill>
     <Pill icon="comment" href={entry.url} label={`${plural(entry.comments, 'comment')} about this project`}>
-      {entry.comments}
+      {short(entry.comments)}
     </Pill>
     {entry.link && (
       <Pill icon="link" href={entry.link} label={`Open ${hostOf(entry.link)}`}>

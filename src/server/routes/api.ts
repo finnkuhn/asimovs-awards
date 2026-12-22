@@ -15,7 +15,7 @@ import {
   type VoteResponse,
   type WinView,
 } from '../../shared/api';
-import { addFromForm, purgeEntry } from '../core/projects';
+import { addFromForm, purgeEntry, refreshUpvotes } from '../core/projects';
 import { commentUrl, isBanned, postUrl } from '../core/reddit';
 import { loadSettings, type Settings } from '../core/settings';
 import * as store from '../core/store';
@@ -120,6 +120,11 @@ api.get('/init', async (c) => {
 
   let entries: EntryView[] = [];
   if (round) {
+    if (isOpen(round) && !brief) {
+      // The app still opens if Reddit is slow or fails, just with the last known numbers
+      const refresh = refreshUpvotes(round).catch((e) => console.error('[ERROR] Reading upvotes:', e));
+      await Promise.race([refresh, new Promise((resolve) => setTimeout(resolve, 2000))]);
+    }
     const [all, votes, mine] = await Promise.all([
       store.getEntries(round.id),
       store.getVotes(round.id),
@@ -134,10 +139,11 @@ api.get('/init', async (c) => {
         author: entry.author,
         avatar: entry.avatar,
         link: entry.link,
-        summary: brief ? '' : entry.summary,
+        summary: brief ? entry.summary.slice(0, 120) : entry.summary,
         body: brief ? '' : entry.body,
         addedAt: entry.addedAt,
         votes: countsVisible ? (votes.get(entry.id) ?? 0) : null,
+        upvotes: entry.upvotes,
         comments: entry.comments,
         url: commentUrl(round.postId ?? '', entry.id),
         voted: mine.has(entry.id),

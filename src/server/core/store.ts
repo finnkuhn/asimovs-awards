@@ -44,6 +44,8 @@ export type Entry = {
   summary: string;
   body: string;
   addedAt: number;
+  /** Reddit's score of the comment. Only shown, it doesn't count for anything. */
+  upvotes: number;
   comments: number;
   rank: number | null;
   claim: ClaimState | null;
@@ -179,6 +181,7 @@ export async function getEntry(id: string): Promise<Entry | undefined> {
     summary: h.summary ?? '',
     body: h.body ?? '',
     addedAt: Number(h.addedAt),
+    upvotes: Number(h.upvotes ?? 1),
     comments: Math.max(0, Number(h.comments ?? 0)),
     rank: h.rank ? Number(h.rank) : null,
     claim: (h.claim as ClaimState) || null,

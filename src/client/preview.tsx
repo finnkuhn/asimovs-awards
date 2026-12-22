@@ -5,7 +5,7 @@ import { StrictMode, type MouseEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { setStart, type Start } from './start';
 import { byRank, nominationsLeft, plural, shuffled, timeLeft, useShowcase } from './server';
-import { Icon, Nominate } from './ui';
+import { Activity, Icon, Nominate } from './ui';
 
 function openShowcase(event: MouseEvent, start: Start | null) {
   setStart(start);
@@ -37,12 +37,16 @@ function Preview() {
 
       {rows.length > 0 ? (
         <ol className="preview-rows">
-          {rows.slice(0, win ? 3 : 4).map((entry) => (
+          {rows.slice(0, win || window.innerWidth < 360 ? 3 : 4).map((entry) => (
             <li key={entry.id}>
               <button type="button" className="preview-text" onClick={(e) => openShowcase(e, { page: 'entry', id: entry.id })}>
                 <span className="preview-title">{entry.title}</span>
-                <span className="weak">
-                  {entry.rank && `#${entry.rank} • `}u/{entry.author}
+                {entry.summary && <span className="preview-summary">{entry.summary}</span>}
+                <span className="weak preview-meta">
+                  <span className="clip">
+                    {entry.rank && `#${entry.rank} • `}u/{entry.author}
+                  </span>
+                  <Activity entry={entry} />
                 </span>
               </button>
               <Nominate entry={entry} open={open} loggedIn={data.username !== null} onChange={(c) => change(entry.id, c)} />

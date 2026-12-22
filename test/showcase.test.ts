@@ -211,8 +211,23 @@ asAuthor('the preview in the feed does not load the long texts', async () => {
   const { comment } = await setUp();
   await comment();
   const [brief] = (await call<InitResponse>('/api/init?brief')).data.entries;
-  expect(brief).toMatchObject({ title: 'Stash', body: '', summary: '' });
+  expect(brief).toMatchObject({ title: 'Stash', body: '', summary: 'Backs up', upvotes: 1, comments: 0 });
   expect((await init()).entries[0]!.body).toContain('Docker');
+});
+
+asVoter('upvotes are shown but do not count', async () => {
+  const { comment } = await setUp();
+  const c = await comment();
+  c.score = 7;
+  await redis.del('v2:flag:upvotes');
+  expect((await init()).entries[0]).toMatchObject({ upvotes: 7, votes: 0 });
+  c.score = 9;
+  await redis.del('v2:flag:upvotes');
+  await tick(false); // every minute, for the feed
+  expect((await call<InitResponse>('/api/init?brief')).data.entries[0]!.upvotes).toBe(9);
+  await toEnd();
+  await tick(false);
+  expect((await store.getEntry(c.id))!.rank).toBeNull();
 });
 
 asAuthor('people chatting in the thread are left alone', async () => {

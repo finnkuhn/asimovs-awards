@@ -17,6 +17,8 @@ export type EntryView = {
   addedAt: number;
   /** Nominations, called votes in the code. null while the subreddit hides the numbers. */
   votes: number | null;
+  /** Upvotes of its comment on Reddit. They don't count as nominations. */
+  upvotes: number;
   comments: number;
   /** The project's comment in the megathread */
   url: string;

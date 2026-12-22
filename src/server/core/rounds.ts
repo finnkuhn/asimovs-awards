@@ -4,7 +4,7 @@
 import { context, reddit, type Post } from '@devvit/web/server';
 import { HOW_TO_COMMENT, HOW_TO_FORM } from './defaults';
 import { checkWaitingPosts } from './detection';
-import { syncThread } from './projects';
+import { refreshUpvotes, syncThread } from './projects';
 import { findFlairId, findLostPost, findPost, postUrl, say } from './reddit';
 import { attempt, tryOnce } from './retry';
 import { fill, loadSettings, type Settings } from './settings';
@@ -216,6 +216,8 @@ export async function tick(full: boolean): Promise<void> {
       round = (await replaceMissingPost(round, config)) ?? round;
       await updateIntro(round, config);
       await attempt('read megathread', () => syncThread(round!, config));
+    } else {
+      await attempt('read upvotes', () => refreshUpvotes(round!));
     }
     await checkWaitingPosts(config);
   });
