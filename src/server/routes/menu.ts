@@ -57,7 +57,7 @@ menu.post('/end', async (c) =>
       form: {
         title: 'Start the next week now?',
         description:
-          'Voting ends right away, the winners are told, and a new megathread is posted. This cannot be undone. If "Active" is off in the settings, no new one is posted.',
+          'Nominations close right away, the winners are told, and a new megathread is posted. This cannot be undone. If "Active" is off in the settings, no new one is posted.',
         acceptLabel: 'End this week',
         fields: [],
       },

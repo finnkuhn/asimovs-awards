@@ -1,4 +1,4 @@
-// The weekly cycle. Each round is one post, the megathread: the app at the top, where people add projects and vote,
+// The weekly cycle. Each round is one post, the megathread: the app at the top, where people add and nominate projects,
 // and one comment per project below, where people discuss it. Every step can be repeated, so whatever gets
 // interrupted is finished by the next tick.
 import { context, reddit, type Post } from '@devvit/web/server';
@@ -18,12 +18,15 @@ const LOCK_SECONDS = 120;
 
 // --- Opening ---------------------------------------------------------------------------------------
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 const placeholders = (round: Round, config: Settings) => ({
   date: formatDate(round.startedAt, config.timeZone),
   day: DAYS[config.day]!,
   count: config.winnerCount,
   subreddit: context.subredditName,
   template: renderTemplate(config.fields),
+  projects: config.maxNominations ? `up to ${plural(config.maxNominations, 'project')}` : 'the projects you like',
   questions: config.fields.map((field) => field.label).join(', '),
 });
 
@@ -65,7 +68,7 @@ async function openRound(round: Round, config: Settings): Promise<Round> {
       entry: 'default',
       postData: { round: round.id },
       textFallback: {
-        text: `All new projects of this week. Open this post in the Reddit app or on reddit.com to add yours and to vote. The top ${config.winnerCount} get their own post.`,
+        text: `All new projects of this week. Open this post in the Reddit app or on reddit.com to add yours and to nominate others. The top ${config.winnerCount} get their own post.`,
       },
       ...(flairId ? { flairId } : {}),
     });
@@ -126,13 +129,12 @@ async function announce(round: Round, config: Settings, next?: Round): Promise<v
     .filter((e) => e.rank !== null && e.state === 'active')
     .sort((a, b) => a.rank! - b.rank!);
   const votes = await store.getVotes(round.id);
-  const plural = (n: number) => `${n} ${n === 1 ? 'vote' : 'votes'}`;
   const list = winners.map(
-    (w) => `${w.rank}. **${escapeMarkdown(w.title)}** by u/${w.author} (${plural(votes.get(w.id) ?? 0)})`
+    (w) => `${w.rank}. **${escapeMarkdown(w.title)}** by u/${w.author} (${plural(votes.get(w.id) ?? 0, 'nomination')})`
   );
   const text = [
     list.length ? "**This week's winners:**" : '**This week is over.**',
-    ...(list.length ? [list.join('\n')] : [`No project reached the ${config.minVotes} votes needed to win.`]),
+    ...(list.length ? [list.join('\n')] : [`No project reached the ${plural(config.minVotes, 'nomination')} needed to win.`]),
     ...(next?.postId ? [`Have a new project? Add it to the [current megathread](${postUrl(next.postId)}).`] : []),
   ].join('\n\n');
   await attempt('announce results', () => say(postId, text, { pin: true, lock: true }));

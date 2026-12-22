@@ -14,9 +14,7 @@
   --link: #115bca;
   --danger: #b60016;
   --gold: #7a5a00;
-  --vote: #0a6b3b;
-  --vote-fill: #0a7a43;
-  --vote-soft: #e3f3ea;
+  --vote: #0a7a43;
   font: 14px/20px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
@@ -32,9 +30,6 @@
     --link: #648efc;
     --danger: #ff6e6e;
     --gold: #ffd14a;
-    --vote: #6fd59b;
-    --vote-fill: #0f7d47;
-    --vote-soft: #14301f;
   }
 }
 
@@ -111,6 +106,10 @@ button {
   stroke-linejoin: round;
   stroke-linecap: round;
 }
+.icon.filled {
+  fill: currentColor;
+}
+
 /* The row of pills under a post */
 .pills,
 .buttons {
@@ -144,39 +143,11 @@ button {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Votes: outlined, squarer than Reddit's pills, and green once used */
-.vote {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-  height: 32px;
-  padding: 0 10px 0 8px;
-  border: 1.5px solid var(--vote);
-  border-radius: 8px;
-  background: none;
-  color: var(--vote);
-  font-size: 12px;
-  font-weight: 700;
-}
-.vote[aria-pressed='true'] {
-  background: var(--vote-fill);
-  border-color: var(--vote-fill);
+/* Nominations: a pill like the others, but with a trophy, and green instead of upvote orange once used */
+.vote[aria-pressed='true'],
+.vote[aria-pressed='true']:hover {
+  background: var(--vote);
   color: #ffffff;
-}
-.ballot {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.vote-count {
-  padding-left: 7px;
-  border-left: 1px solid currentColor;
-  font-variant-numeric: tabular-nums;
 }
 .votes {
   display: inline-flex;
@@ -231,10 +202,7 @@ button {
   color: var(--ink);
 }
 @media (hover: hover) {
-  .vote:not([aria-pressed='true']):hover {
-    background: var(--vote-soft);
-  }
-  .pill:hover,
+  .pill:not([aria-pressed='true']):hover,
   .button:not(:disabled):hover,
   .icon-button:hover {
     background: var(--pill-hover);

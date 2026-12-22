@@ -3,8 +3,8 @@ import './styles.css';
 import { requestExpandedMode } from '@devvit/web/client';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { byRank, plural, shuffled, timeLeft, useShowcase } from './server';
-import { Icon, Vote } from './ui';
+import { byRank, nominationsLeft, plural, shuffled, timeLeft, useShowcase } from './server';
+import { Icon, Nominate } from './ui';
 
 function Preview() {
   const { data, change, failed } = useShowcase();
@@ -20,11 +20,11 @@ function Preview() {
     <main className="preview-card">
       <p className="status">
         <strong>
-          {open && round ? `Voting ends in ${timeLeft(round.endsAt)}` : rows.length ? 'Winners' : 'Voting is over'}
+          {open && round ? `Nominations close in ${timeLeft(round.endsAt)}` : rows.length ? 'Winners' : 'Nominations are closed'}
         </strong>
         {open && round && (
           <span>
-            Top {round.winnerCount} {data.winnersPublishedByApp ? 'get' : 'can create'} their own post
+            {round.maxNominations > 0 && `${nominationsLeft(data)} left. `}Top {round.winnerCount} {data.winnersPublishedByApp ? 'get' : 'can create'} their own post
           </span>
         )}
       </p>
@@ -39,13 +39,13 @@ function Preview() {
                   {entry.rank && `#${entry.rank} • `}u/{entry.author}
                 </span>
               </span>
-              <Vote entry={entry} open={open} loggedIn={data.username !== null} onChange={(c) => change(entry.id, c)} />
+              <Nominate entry={entry} open={open} loggedIn={data.username !== null} onChange={(c) => change(entry.id, c)} />
             </li>
           ))}
         </ol>
       ) : (
         <p className="empty">
-          {open ? 'No projects yet. Add yours to be the first.' : 'No project got enough votes this week.'}
+          {open ? 'No projects yet. Add yours to be the first.' : 'No project got enough nominations this week.'}
         </p>
       )}
 

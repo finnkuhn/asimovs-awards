@@ -46,7 +46,7 @@ export async function publishWinner(
     await attempt('approve winner post', () => created.approve());
     const thread = round.postId ? `[weekly megathread](${postUrl(round.postId)})` : 'weekly megathread';
     await attempt('comment on winner post', () =>
-      say(created.id, `The community voted this project #${entry.rank} in the ${thread}.`, { pin: true, lock: true })
+      say(created.id, `This project came #${entry.rank} in the ${thread}, nominated by the community.`, { pin: true, lock: true })
     );
     return created.id;
   });
@@ -59,7 +59,7 @@ export async function rewardWinner(entry: Entry, round: Round, config: Settings)
   if (entry.claim === 'published' || entry.winnerPostId) return;
 
   if (config.winnerMode === 'auto') {
-    const credit = `*Posted for u/${entry.author}, whose project was voted #${entry.rank} in this week's megathread.*`;
+    const credit = `*Posted for u/${entry.author}, whose project came #${entry.rank} in this week's megathread.*`;
     try {
       await publishWinner(entry, round, config, {
         title: entry.title,

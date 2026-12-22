@@ -348,7 +348,7 @@ export async function offerToAdd(post: Post, config: Settings, byModerator = fal
     : 'To agree, reply **yes** to this comment.';
   const comment = await say(
     post.id,
-    `This looks like a new project. I can add it to this week's ${thread} for you. People can vote for it, and the top ${config.winnerCount} get their own post.\n\n${answer}\n\nYou can take it out again at any time. If you don't want this, just ignore this comment.`
+    `This looks like a new project. I can add it to this week's ${thread} for you. People can nominate it, and the top ${config.winnerCount} get their own post.\n\n${answer}\n\nYou can take it out again at any time. If you don't want this, just ignore this comment.`
   );
   await store.saveOffer(comment.id, { postId: post.id, answers: '' });
   console.log(`[OFFER] Asked u/${post.authorName} about ${post.id}`);
@@ -453,7 +453,7 @@ export async function handleComment(comment: Comment, known?: Settings, visible?
   await store.addReply(comment.id, comment.parentId);
 }
 
-/** New projects in an old megathread would never be voted on */
+/** New projects in an old megathread would never be nominated */
 async function pointToCurrentThread(comment: Comment, round: Round, config: Settings): Promise<void> {
   const current = await store.getCurrentRound();
   if (!current?.postId || current.id === round.id || (await store.getEntry(comment.id))) return;

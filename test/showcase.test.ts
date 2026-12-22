@@ -15,6 +15,7 @@ const asVoter = createDevvitTest({ userId: 't2_voter', username: 'voter', settin
 const auto = createDevvitTest({ settings: { ...settings, winnerMode: ['auto'] } });
 const off = createDevvitTest({ settings: { ...settings, active: false } });
 const onlyComments = createDevvitTest({ settings: { ...settings, source: ['comments'] } });
+const limited = createDevvitTest({ userId: 't2_voter', username: 'voter', settings: { ...settings, maxNominations: 2 } });
 const withForm = createDevvitTest({ userId: 't2_author', username: 'author', settings: { ...settings, onlyForm: true } });
 const onlyPosts = createDevvitTest({ settings: { ...settings, source: ['posts'] } });
 
@@ -81,7 +82,7 @@ asAuthor('the megathread appears right after installing, pinned and explained, a
   expect(intro).toMatchObject({ parentId: thread!.id, authorName: APP });
   expect(intro!.distinguish).toHaveBeenCalledWith(true);
   expect(intro!.lock).toHaveBeenCalled();
-  expect(intro!.body).toContain('Every Friday, the top 3 get their own post.');
+  expect(intro!.body).toContain('**Nominate** the projects you like in the post above. Every Friday, the top 3 get their own post.');
   expect(intro!.body.length).toBeLessThan(700);
   expect(intro!.body).not.toMatch(/\{\w+\}/);
 
@@ -360,6 +361,27 @@ asVoter('votes count once, can be taken back, and stop at the end of the week', 
   expect((await call<VoteResponse>(url, { on: false })).data.votes).toBe(0);
   await toEnd();
   expect((await call(url, { on: true })).status).toBe(400);
+});
+
+limited('people can nominate up to the limit, and get one back when a project is gone', async () => {
+  const { comment, act } = await setUp();
+  const [a, b, c] = [
+    await comment(),
+    await comment({ body: template('B', 'https://github.com/a/b') }),
+    await comment({ body: template('C', 'https://github.com/a/c') }),
+  ];
+  const nominate = (x: FakeComment, on = true) => call<VoteResponse>(`/api/entries/${x.id}/vote`, { on });
+  await nominate(a);
+  await nominate(b);
+  expect((await nominate(b)).status).toBe(200); // the same one again
+  expect((await nominate(c)).data.error).toContain('only nominate 2 projects');
+  expect((await init()).entries.map((e) => e.votes).sort()).toEqual([0, 1, 1]);
+  expect((await init()).round!.maxNominations).toBe(2);
+
+  await nominate(a, false);
+  expect((await nominate(c)).status).toBe(200);
+  await act('removecomment', b);
+  expect((await nominate(a)).status).toBe(200);
 });
 
 asVoter('new accounts cannot vote, and strangers cannot touch a project', async () => {

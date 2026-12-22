@@ -64,7 +64,7 @@
       },
       {
         "label": "Megathread: start next week now",
-        "description": "End voting, pick the winners and post a new megathread",
+        "description": "Close nominations, pick the winners and post a new megathread",
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/end"
@@ -235,8 +235,8 @@
           "threadText": {
             "type": "paragraph",
             "label": "Pinned comment",
-            "helpText": "Pinned and locked under the post. {howto} says how to add a project. You can also use {template}, {day}, {date}, {count} and {subreddit}. Changes show up within a few minutes.",
-            "defaultValue": "This is the place for new projects (younger than three months).\n\n* **Add yours:** {howto}\n* **Vote** in the post above. Every {day}, the top {count} get their own post. Upvotes on comments don't count.\n* **Discuss** a project by replying to its comment.\n\n[Past megathreads](https://www.reddit.com/r/{subreddit}/search/?q=%22New%20Project%20Megathread%20-%22&type=posts&sort=new) | Please keep our rules on self-promotion in mind.",
+            "helpText": "Pinned and locked under the post. {howto} says how to add a project, and {projects} how many people can nominate. You can also use {template}, {day}, {date}, {count} and {subreddit}. Changes show up within a few minutes.",
+            "defaultValue": "This is the place for new projects (younger than three months).\n\n* **Add yours:** {howto}\n* **Nominate** {projects} in the post above. Every {day}, the top {count} get their own post. Upvotes on comments don't count.\n* **Discuss** a project by replying to its comment.\n\n[Past megathreads](https://www.reddit.com/r/{subreddit}/search/?q=%22New%20Project%20Megathread%20-%22&type=posts&sort=new) | Please keep our rules on self-promotion in mind.",
             "validationEndpoint": "/internal/settings/thread-text"
           },
           "threadFlair": {
@@ -249,21 +249,27 @@
       },
       "voting": {
         "type": "group",
-        "label": "Voting",
+        "label": "Nominations",
         "fields": {
+          "maxNominations": {
+            "type": "number",
+            "label": "Projects each person can nominate per week",
+            "helpText": "0 means no limit. People can take a nomination back and use it for another project.",
+            "defaultValue": 0
+          },
           "showVotes": {
             "type": "boolean",
-            "label": "Show vote counts during the week",
+            "label": "Show the number of nominations during the week",
             "defaultValue": true
           },
           "minAccountAgeDays": {
             "type": "number",
-            "label": "Minimum account age to vote (days)",
+            "label": "Minimum account age to nominate (days)",
             "defaultValue": 7
           },
           "minKarma": {
             "type": "number",
-            "label": "Minimum karma to vote",
+            "label": "Minimum karma to nominate",
             "defaultValue": 0
           }
         }
@@ -279,7 +285,7 @@
           },
           "minVotes": {
             "type": "number",
-            "label": "Votes needed to win",
+            "label": "Nominations needed to win",
             "defaultValue": 3
           },
           "winnerMode": {

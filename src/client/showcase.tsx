@@ -15,8 +15,8 @@ import {
   type WinView,
 } from '../shared/api';
 import { Markdown } from './Markdown';
-import { byRank, hostOf, plural, post, report, shuffled, timeLeft, useShowcase } from './server';
-import { Byline, Icon, Pill, Vote } from './ui';
+import { byRank, hostOf, nominationsLeft, plural, post, report, shuffled, timeLeft, useShowcase } from './server';
+import { Byline, Icon, Pill, Nominate } from './ui';
 
 type Sort = 'random' | 'new' | 'top';
 type View = { page: 'list' } | { page: 'add' } | { page: 'entry'; id: string } | { page: 'publish'; win: WinView };
@@ -90,7 +90,7 @@ const Actions = ({ data, entry, onChange }: {
   onChange: (changes: Partial<EntryView>) => void;
 }) => (
   <div className="pills">
-    <Vote entry={entry} open={data.round?.open ?? false} loggedIn={data.username !== null} onChange={onChange} />
+    <Nominate entry={entry} open={data.round?.open ?? false} loggedIn={data.username !== null} onChange={onChange} />
     <Pill icon="comment" href={entry.url} label={`${plural(entry.comments, 'comment')} about this project`}>
       {entry.comments}
     </Pill>
@@ -115,7 +115,7 @@ function List(props: {
   const { round, entries } = data;
   const open = round?.open ?? false;
 
-  // Voting shouldn't make projects jump around under the cursor
+  // Nominating shouldn't make projects jump around under the cursor
   const order = useMemo(() => {
     const sorted =
       sort === 'random'
@@ -151,15 +151,15 @@ function List(props: {
     <main className="page">
       <header className="head">
         <div>
-          <h1>{open && round ? `Voting ends in ${timeLeft(round.endsAt)}` : 'Voting is over'}</h1>
+          <h1>{open && round ? `Nominations close in ${timeLeft(round.endsAt)}` : 'Nominations are closed'}</h1>
           <p className="weak">
             {!round
               ? 'The projects of this week are no longer stored.'
               : open
-                ? `Vote for every project you like. The top ${round.winnerCount} with at least ${plural(round.minVotes, 'vote')} ${data.winnersPublishedByApp ? 'get' : 'can create'} their own post.`
+                ? `${round.maxNominations ? `You have ${nominationsLeft(data)} left.` : 'Nominate every project you like.'} The top ${round.winnerCount} with at least ${plural(round.minVotes, 'nomination')} ${data.winnersPublishedByApp ? 'get' : 'can create'} their own post.`
                 : winners.length
-                  ? 'These projects got the most votes.'
-                  : 'No project got enough votes to win.'}
+                  ? 'These projects got the most nominations.'
+                  : 'No project got enough nominations to win.'}
           </p>
         </div>
         {open && data.fields.length > 0 && (
@@ -368,7 +368,7 @@ function Add({ data, onBack, onAdded }: {
         {error && <p className="error" role="alert">{error}</p>}
         <p className="weak">
           This also posts your project as a comment below{data.username ? ` as u/${data.username}` : ''}. People can
-          reply to it there and vote for it here.
+          reply to it there and nominate it here.
         </p>
         <button type="submit" className="button primary" disabled={busy || !complete}>
           {busy ? 'Posting…' : 'Post project'}

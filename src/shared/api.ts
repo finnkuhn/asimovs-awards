@@ -15,7 +15,7 @@ export type EntryView = {
   summary: string;
   body: string;
   addedAt: number;
-  /** null while the subreddit hides vote counts */
+  /** Nominations, called votes in the code. null while the subreddit hides the numbers. */
   votes: number | null;
   comments: number;
   /** The project's comment in the megathread */
@@ -41,6 +41,8 @@ export type RoundView = {
   endsAt: number;
   winnerCount: number;
   minVotes: number;
+  /** 0: no limit */
+  maxNominations: number;
 };
 
 export type FieldView = { label: string; hint: string; required: boolean; kind: 'title' | 'link' | 'text' };

@@ -52,6 +52,12 @@ function hash(text: string): number {
 export const shuffled = (entries: EntryView[], seed: string): EntryView[] =>
   [...entries].sort((a, b) => hash(seed + a.id) - hash(seed + b.id));
 
+/** "7 of 10 nominations", for subreddits with a limit */
+export function nominationsLeft({ round, entries }: InitResponse): string {
+  const max = round?.maxNominations ?? 0;
+  return `${Math.max(0, max - entries.filter((e) => e.voted).length)} of ${plural(max, 'nomination')}`;
+}
+
 export const byRank = (entries: EntryView[]) =>
   entries.filter((e) => e.rank !== null).sort((a, b) => a.rank! - b.rank!);
 

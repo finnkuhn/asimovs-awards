@@ -9,17 +9,18 @@ const PATHS = {
   link: 'M8.3 11.7a3.2 3.2 0 0 0 4.6 0l3-3a3.2 3.2 0 1 0-4.6-4.6l-1 1M11.7 8.3a3.2 3.2 0 0 0-4.6 0l-3 3a3.2 3.2 0 1 0 4.6 4.6l1-1',
   back: 'M16.5 10h-13M9 4.5 3.5 10 9 15.5',
   plus: 'M10 3.5v13M3.5 10h13',
+  medal: 'M10 17.5a5 5 0 1 0 0-10 5 5 0 0 0 0 10ZM7.3 8.2 4.5 2.5h3.7L10 6.3l1.8-3.8h3.7l-2.8 5.7',
   trophy: 'M6 3h8v4.5a4 4 0 0 1-8 0V3ZM6 4.5H3.2c0 2.6 1 4 3 4.3M14 4.5h2.8c0 2.6-1 4-3 4.3M10 11.5V15M6.8 17h6.4',
 };
 
-export const Icon = ({ name }: { name: keyof typeof PATHS }) => (
-  <svg className="icon" viewBox="0 0 20 20" aria-hidden="true">
+export const Icon = ({ name, filled }: { name: keyof typeof PATHS; filled?: boolean }) => (
+  <svg className={filled ? 'icon filled' : 'icon'} viewBox="0 0 20 20" aria-hidden="true">
     <path d={PATHS[name]} />
   </svg>
 );
 
-/** Votes are not upvotes, so they look different on purpose: a ballot box instead of an arrow, and no orange. */
-export function Vote(props: {
+/** A nomination isn't an upvote, so it looks different on purpose: a trophy instead of an arrow, and no orange. */
+export function Nominate(props: {
   entry: EntryView;
   open: boolean;
   loggedIn: boolean;
@@ -30,9 +31,9 @@ export function Vote(props: {
 
   if (!open || entry.mine) {
     return (
-      <span className="votes" title={open ? "You can't vote for your own project" : undefined}>
-        {entry.votes === null ? 'Your project' : `${short(entry.votes)} ${entry.votes === 1 ? 'vote' : 'votes'}`}
-        {entry.voted && ' (you voted)'}
+      <span className="votes" title={open ? "You can't nominate your own project" : undefined}>
+        {entry.votes === null ? 'Your project' : `${short(entry.votes)} ${entry.votes === 1 ? 'nomination' : 'nominations'}`}
+        {entry.voted && ', one from you'}
       </span>
     );
   }
@@ -57,17 +58,14 @@ export function Vote(props: {
   return (
     <button
       type="button"
-      className="vote"
+      className="pill vote"
       aria-pressed={entry.voted}
-      aria-label={`Vote for ${entry.title}${entry.votes === null ? '' : `, ${plural(entry.votes, 'vote')}`}`}
+      aria-label={`Nominate ${entry.title}${entry.votes === null ? '' : `, ${plural(entry.votes, 'nomination')}`}`}
       onClick={() => void toggle()}
     >
-      <svg className="ballot" viewBox="0 0 20 20" aria-hidden="true">
-        <rect x="2.5" y="2.5" width="15" height="15" rx="3.5" />
-        {entry.voted && <path d="m6 10.3 2.8 2.8 5.4-5.9" />}
-      </svg>
-      {entry.voted ? 'Voted' : 'Vote'}
-      {entry.votes !== null && <span className="vote-count">{short(entry.votes)}</span>}
+      <Icon name="trophy" filled={entry.voted} />
+      {entry.voted ? 'Nominated' : 'Nominate'}
+      {entry.votes !== null && <span>{short(entry.votes)}</span>}
     </button>
   );
 }
@@ -108,7 +106,7 @@ export const Byline = ({ entry }: { entry: EntryView }) => (
     <span>{timeAgo(entry.addedAt)}</span>
     {entry.rank && (
       <span className="rank">
-        <Icon name="trophy" />#{entry.rank}
+        <Icon name="medal" />#{entry.rank}
       </span>
     )}
   </span>

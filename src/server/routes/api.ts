@@ -55,12 +55,26 @@ async function requireVoter(userId: string, config: Settings): Promise<void> {
   const user = await reddit.getCurrentUser();
   if (!user) throw new UserError('Log in to Reddit to do that.');
   if (Date.now() - user.createdAt.getTime() < config.minAccountAgeDays * 86_400_000) {
-    throw new UserError(`Your account must be at least ${config.minAccountAgeDays} days old to vote here.`);
+    throw new UserError(`Your account must be at least ${config.minAccountAgeDays} days old to nominate projects here.`);
   }
   if (user.linkKarma + user.commentKarma < config.minKarma) {
-    throw new UserError(`You need at least ${config.minKarma} karma to vote here.`);
+    throw new UserError(`You need at least ${config.minKarma} karma to nominate projects here.`);
   }
   await store.setFlag(flag, '1', 24 * 60);
+}
+
+/** Projects that were taken out of the megathread don't use up a nomination */
+async function requireNominationsLeft(userId: string, entry: Entry, round: Round, config: Settings): Promise<void> {
+  if (!config.maxNominations) return;
+  const mine = await store.getMyVotes(round.id, userId);
+  if (mine.has(entry.id)) return;
+  const used = (await store.getEntries(round.id)).filter((e) => e.state === 'active' && mine.has(e.id)).length;
+  if (used < config.maxNominations) return;
+  throw new UserError(
+    config.maxNominations === 1
+      ? 'You can only nominate one project a week. Take your nomination back first.'
+      : `You can only nominate ${config.maxNominations} projects a week. Take one back first.`
+  );
 }
 
 async function getWinViews(userId: string): Promise<WinView[]> {
@@ -126,6 +140,7 @@ api.get('/init', async (c) => {
           endsAt: round.endsAt,
           winnerCount: config.winnerCount,
           minVotes: config.minVotes,
+          maxNominations: config.maxNominations,
         }
       : null,
     entries,
@@ -155,10 +170,11 @@ api.post('/entries/:id/vote', async (c) => {
   const { entry, round } = await requireEntry(c);
   const { on } = await c.req.json<VoteRequest>();
   if (typeof on !== 'boolean') throw new UserError('Please try again.');
-  if (!isOpen(round)) throw new UserError('Voting for this week is over.');
-  if (entry.authorId === userId) throw new UserError("You can't vote for your own project.");
+  if (!isOpen(round)) throw new UserError('Nominations for this week are closed.');
+  if (entry.authorId === userId) throw new UserError("You can't nominate your own project.");
   const config = await loadSettings();
   if (on) await requireVoter(userId, config);
+  if (on) await requireNominationsLeft(userId, entry, round, config);
 
   await store.setVote(round.id, entry.id, userId, on);
   const votes = config.showVotes ? ((await store.getVotes(round.id)).get(entry.id) ?? 0) : null;
@@ -190,7 +206,7 @@ api.post('/entries/:id/publish', async (c) => {
   if (!body || body.length > MAX_BODY_LENGTH) {
     throw new UserError(`The text must have 1 to ${MAX_BODY_LENGTH} characters.`);
   }
-  // People voted for this project, so the post has to be about it
+  // People nominated this project, so the post has to be about it
   if (entry.link && !mentionsLink(body, entry.link)) {
     throw new UserError(`Keep the link to your project in the text: ${entry.link}`);
   }

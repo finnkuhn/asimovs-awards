@@ -24,6 +24,8 @@ export type Settings = {
   removalPhrases: string[];
   botAccounts: string[];
   pinThread: boolean;
+  /** How many projects a person can nominate per week. 0: no limit */
+  maxNominations: number;
   showVotes: boolean;
   minAccountAgeDays: number;
   minKarma: number;
@@ -83,6 +85,7 @@ export function parseSettings(raw: Record<string, unknown>): Settings {
     removalPhrases: list('removalPhrases', /\n/, 'New Project Megathread'),
     botAccounts: list('botAccounts', /[,\n]/, 'asimovs-auditor').map((n) => n.replace(/^\/?u\//, '')),
     pinThread: bool('pinThread', true),
+    maxNominations: num('maxNominations', 0, 0, 1000),
     showVotes: bool('showVotes', true),
     minAccountAgeDays: num('minAccountAgeDays', 7, 0, 365),
     minKarma: num('minKarma', 0, 0, 10_000),

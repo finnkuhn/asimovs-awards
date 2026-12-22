@@ -6,7 +6,7 @@ export const THREAD_TITLE = 'New Project Megathread - Week of {date}';
 export const THREAD_TEXT = `This is the place for new projects (younger than three months).
 
 * **Add yours:** {howto}
-* **Vote** in the post above. Every {day}, the top {count} get their own post. Upvotes on comments don't count.
+* **Nominate** {projects} in the post above. Every {day}, the top {count} get their own post. Upvotes on comments don't count.
 * **Discuss** a project by replying to its comment.
 
 [Past megathreads](https://www.reddit.com/r/{subreddit}/search/?q=%22New%20Project%20Megathread%20-%22&type=posts&sort=new) | Please keep our rules on self-promotion in mind.`;

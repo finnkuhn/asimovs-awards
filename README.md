@@ -1,6 +1,6 @@
 # Asimov's Awards
 
-A Reddit app for subreddits that don't want every new project as its own post, but don't want to bury them in an ordinary megathread either. Every week it posts a pinned **megathread that is an app**: people add their projects with a form and vote for others. Every project also gets a comment below, where people discuss it.
+A Reddit app for subreddits that don't want every new project as its own post, but don't want to bury them in an ordinary megathread either. Every week it posts a pinned **megathread that is an app**: people add their projects with a form and nominate others'. Every project also gets a comment below, where people discuss it.
 
 At the end of the week, the top 3 get their own post.
 
@@ -17,9 +17,9 @@ The megathread appears right after installing. A new one follows every week at t
 
 **The comment decides.** If it's removed or held by a filter, the project isn't shown until a moderator approves it. Editing it updates the project, and deleting it takes the project out. Authors can also remove their project in the app, or by replying "remove" to its comment.
 
-**Voting** happens only in the app, in the feed or in the full view. Upvotes on the comments don't count. Everyone sees the projects in a different order, so the first ones don't have an advantage. Authors can't vote for their own project, and a minimum account age and karma can be set.
+**Nominating** happens only in the app, in the feed or in the full view. Upvotes on the comments don't count. Everyone sees the projects in a different order, so the first ones don't have an advantage. People can nominate as many projects as they like, or up to a number set by the moderators, but not their own. A minimum account age and karma can be set as well.
 
-**Winners** get a private message and can create their post from their own account, after editing it if they like. It must still link to the project people voted for. Alternatively, the app can publish the posts itself.
+**Winners** get a private message and can create their post from their own account, after editing it if they like. It must still link to the project people nominated. Alternatively, the app can publish the posts itself.
 
 ## For moderators
 
@@ -43,7 +43,7 @@ Turn off a megathread that's scheduled with AutoModerator, or there will be two.
 
 ## Data
 
-The app stores each project (name, link, text, author), who voted for what, and which comments belong to a project. A project is deleted when its author deletes the comment, the post it came from or their account. Everything else is deleted ten weeks after its week.
+The app stores each project (name, link, text, author), who nominated what, and which comments belong to a project. A project is deleted when its author deletes the comment, the post it came from or their account. Everything else is deleted ten weeks after its week.
 
 ## Development
 
