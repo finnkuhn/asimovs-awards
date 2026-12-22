@@ -19,6 +19,15 @@ export const Icon = ({ name }: { name: keyof typeof PATHS }) => (
   </svg>
 );
 
+/** The trophy once it's awarded: a solid cup. The handles stay open and sit further out, or they'd blur into it. */
+const Trophy = () => (
+  <svg className="icon" viewBox="0 0 20 20" aria-hidden="true">
+    <path d="M6.6 2.2h6.8v6a3.4 3.4 0 0 1-6.8 0v-6Z" fill="currentColor" stroke="none" />
+    <path d="M6.6 3.9H2.3c0 3 1.5 4.9 4.6 5.2M13.4 3.9h4.3c0 3-1.5 4.9-4.6 5.2" strokeWidth="1.4" />
+    <path d="M10 11v4.5M6.5 17.2h7" />
+  </svg>
+);
+
 /** A nomination isn't an upvote, so it looks different on purpose: a trophy instead of an arrow, and no orange. */
 export function Nominate(props: {
   entry: EntryView;
@@ -63,7 +72,7 @@ export function Nominate(props: {
       aria-label={`Nominate ${entry.title}${entry.votes === null ? '' : `, ${plural(entry.votes, 'nomination')}`}`}
       onClick={() => void toggle()}
     >
-      <Icon name="trophy" />
+      {entry.voted ? <Trophy /> : <Icon name="trophy" />}
       {entry.voted ? 'Nominated' : 'Nominate'}
       {entry.votes !== null && <span>{short(entry.votes)}</span>}
     </button>
@@ -91,7 +100,7 @@ function Avatar({ src }: { src: string | null }) {
       ) : (
         <svg viewBox="0 0 24 24">
           <circle cx="12" cy="9.5" r="4" />
-          <path d="M4 22c.8-4.6 4-7 8-7s7.200 2.400 8 7Z" />
+          <path d="M4 22c.8-4.6 4-7 8-7s7.2 2.4 8 7Z" />
         </svg>
       )}
     </span>
