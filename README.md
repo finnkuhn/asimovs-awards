@@ -1,5 +1,7 @@
 # Asimov's Awards
 
+![Asimov's Awards: a weekly Reddit megathread for new projects. The top 3 earn their own post.](https://raw.githubusercontent.com/finnkuhn/asimovs-awards/main/docs/banner/banner.png)
+
 **A weekly megathread for new projects that people actually use.** Members add their projects with a short form and nominate the ones they like. At the end of the week, the top 3 earn their own post.
 
 It's for communities that get more new projects than their feed can take, but don't want to bury them in a thread nobody opens.
