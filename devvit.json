@@ -22,22 +22,26 @@
     "reddit": {
       "enable": true,
       "asUser": [
-        "SUBMIT_POST",
-        "SUBMIT_COMMENT"
+        "SUBMIT_POST"
       ]
     }
   },
   "triggers": {
+    "onAppInstall": "/internal/triggers/app-install",
+    "onAppUpgrade": "/internal/triggers/app-upgrade",
+    "onCommentCreate": "/internal/triggers/comment-create",
+    "onCommentUpdate": "/internal/triggers/comment-update",
     "onCommentSubmit": "/internal/triggers/comment-submit",
+    "onCommentDelete": "/internal/triggers/comment-delete",
     "onPostSubmit": "/internal/triggers/post-submit",
-    "onModAction": "/internal/triggers/mod-action",
-    "onPostDelete": "/internal/triggers/post-delete"
+    "onPostDelete": "/internal/triggers/post-delete",
+    "onModAction": "/internal/triggers/mod-action"
   },
   "scheduler": {
     "tasks": {
       "tick": {
         "endpoint": "/internal/scheduler/tick",
-        "cron": "*/5 * * * *"
+        "cron": "* * * * *"
       },
       "sweep": {
         "endpoint": "/internal/scheduler/sweep",
@@ -48,81 +52,47 @@
   "menu": {
     "items": [
       {
-        "label": "Showcase: start or open",
-        "description": "Start the weekly showcase, or go to the current round",
+        "label": "Showcase: open this week",
+        "description": "Go to the current showcase",
         "location": "subreddit",
         "forUserType": "moderator",
-        "endpoint": "/internal/menu/start"
+        "endpoint": "/internal/menu/open"
       },
       {
-        "label": "Showcase: end round now",
-        "description": "Close voting early and pick the winners",
+        "label": "Showcase: start next week now",
+        "description": "End voting, pick the winners and make new posts",
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/end"
       },
       {
-        "label": "Move to showcase",
-        "description": "Remove this post and let people vote on it in the showcase",
+        "label": "Move to megathread",
+        "description": "Remove this post and offer its author to move it",
         "location": "post",
         "forUserType": "moderator",
-        "endpoint": "/internal/menu/add-post"
+        "endpoint": "/internal/menu/offer"
       }
     ]
   },
   "forms": {
-    "endRound": "/internal/form/end"
+    "endWeek": "/internal/form/end"
   },
   "settings": {
     "subreddit": {
-      "intake": {
+      "schedule": {
         "type": "group",
-        "label": "Which posts go to the showcase",
-        "helpText": "Moderators can also move any post by hand, with \"Move to showcase\" in the post's menu.",
+        "label": "Schedule",
         "fields": {
-          "sourceAccounts": {
-            "type": "string",
-            "label": "Accounts that remove projects",
-            "helpText": "Usernames of the bots or moderators whose removal comments send a post to the showcase, separated by commas. These accounts also can't remove the showcase's own posts.",
-            "defaultValue": ""
-          },
-          "sourcePhrases": {
-            "type": "paragraph",
-            "label": "Phrases in their comments",
-            "helpText": "One per line. A post goes to the showcase when one of the accounts above comments on it with one of these phrases.",
-            "defaultValue": ""
-          },
-          "intakeFlairs": {
-            "type": "string",
-            "label": "Post flairs",
-            "helpText": "New posts with one of these flair texts are removed and go straight to the showcase. Separate them with commas.",
-            "defaultValue": ""
-          },
-          "maxPerAuthor": {
-            "type": "number",
-            "label": "Projects per author and round",
-            "defaultValue": 1
-          }
-        }
-      },
-      "rounds": {
-        "type": "group",
-        "label": "Weekly round",
-        "fields": {
-          "name": {
-            "type": "string",
-            "label": "Name of the showcase",
-            "defaultValue": "New Project Showcase"
-          },
-          "autoStart": {
+          "active": {
             "type": "boolean",
-            "label": "Start automatically",
-            "helpText": "The first showcase is posted at the next time chosen below. After that, a new one is posted every week, until a moderator stops it.",
+            "label": "Active",
+            "helpText": "Posts a megathread and a showcase right after installing, and new ones every week. Turn this off to stop after the current week.",
             "defaultValue": true
           },
-          "endDay": {
+          "day": {
             "type": "select",
-            "label": "Post a new showcase every",
+            "label": "Day",
+            "helpText": "Changes to the schedule apply from the next week on.",
             "options": [
               {
                 "label": "Monday",
@@ -153,41 +123,139 @@
                 "value": "0"
               }
             ],
-            "defaultValue": "4",
-            "helpText": "Voting in the previous one ends at the same time."
+            "defaultValue": "5"
           },
-          "endHour": {
+          "hour": {
             "type": "number",
-            "label": "At this hour (UTC, 0 to 23)",
-            "helpText": "Thursday at 23 is Friday at midnight in Central European winter time. Changes to the day and hour apply from the next round on.",
-            "defaultValue": 23
+            "label": "Hour (0 to 23)",
+            "defaultValue": 0
           },
-          "lateHours": {
-            "type": "number",
-            "label": "Hours before the end when new projects wait for the next round",
-            "helpText": "Gives late projects a full round to collect votes. 0 to 96.",
-            "defaultValue": 24
-          },
-          "stickyRound": {
-            "type": "boolean",
-            "label": "Pin the current round's post",
-            "defaultValue": true
-          },
-          "roundFlairId": {
+          "timeZone": {
             "type": "string",
-            "label": "Flair template ID for the round's post",
-            "helpText": "Leave empty for no flair.",
+            "label": "Time zone",
+            "helpText": "For example Europe/Berlin, America/New_York or UTC.",
+            "defaultValue": "Europe/Berlin",
+            "validationEndpoint": "/internal/settings/time-zone"
+          },
+          "pinPosts": {
+            "type": "boolean",
+            "label": "Pin the current megathread and showcase",
+            "defaultValue": true
+          }
+        }
+      },
+      "projects": {
+        "type": "group",
+        "label": "Projects",
+        "fields": {
+          "source": {
+            "type": "select",
+            "label": "Where projects come from",
+            "helpText": "New posts are never moved without asking: the app offers it to the author, who has to agree in a reply. The post itself stays removed.",
+            "options": [
+              {
+                "label": "Megathread comments and new posts",
+                "value": "both"
+              },
+              {
+                "label": "Only megathread comments",
+                "value": "comments"
+              },
+              {
+                "label": "Only new posts",
+                "value": "posts"
+              }
+            ],
+            "defaultValue": "both"
+          },
+          "fields": {
+            "type": "paragraph",
+            "label": "Template",
+            "helpText": "One line per field: the name, then a colon and a hint. A * after the name makes it required. The first field is the project's name.",
+            "defaultValue": "Project Name*\nRepo/Website Link*: (GitHub, GitLab, Codeberg, etc.)\nDescription*: (What does it do? What problem does it solve? What features are included? How is it beneficial for users who may try it?)\nDeployment*: (App must be released and available for users to download/try. App must have some minimal form of documentation explaining how to install or use your app. Is there a Docker image? Docker-compose example? How can I selfhost the app?)\nAI Involvement*: (Please be transparent.)",
+            "validationEndpoint": "/internal/settings/fields"
+          },
+          "maxPerAuthor": {
+            "type": "number",
+            "label": "Projects per person and week",
+            "defaultValue": 3
+          },
+          "approveComments": {
+            "type": "boolean",
+            "label": "Approve projects in the megathread",
+            "helpText": "Approves complete projects, so they stay out of the mod queue. Comments that were removed or held by a filter are never approved or shown until a moderator approves them.",
+            "defaultValue": true
+          }
+        }
+      },
+      "posts": {
+        "type": "group",
+        "label": "Finding new posts",
+        "fields": {
+          "botAccounts": {
+            "type": "string",
+            "label": "Other moderation bots",
+            "helpText": "Usernames, separated by commas. If one of them removes the app's own posts or a winner's post, the app approves it again.",
+            "defaultValue": "asimovs-auditor"
+          },
+          "removalPhrases": {
+            "type": "paragraph",
+            "label": "Phrases in their comments",
+            "helpText": "One per line. When one of these bots removes a post with a comment that contains a phrase, the app offers its author to move it.",
+            "defaultValue": "New Project Megathread"
+          },
+          "postFlairs": {
+            "type": "string",
+            "label": "Post flairs",
+            "helpText": "New posts with one of these flairs are removed, and the app offers their author to move them. Separate them with commas.",
             "defaultValue": ""
           }
         }
       },
-      "voting": {
+      "megathread": {
         "type": "group",
-        "label": "Voting",
+        "label": "Megathread",
         "fields": {
+          "threadTitle": {
+            "type": "string",
+            "label": "Title",
+            "helpText": "You can use {date}.",
+            "defaultValue": "New Project Megathread - Week of {date}"
+          },
+          "threadBody": {
+            "type": "paragraph",
+            "label": "Text",
+            "helpText": "{template} is replaced with the template and {showcase} with the link to the showcase. You can also use {day}, {date}, {count} and {subreddit}.",
+            "defaultValue": "Welcome to the **New Project Megathread!**\n\nThis weekly thread is the official home for sharing your new projects (younger than three months) with the community.\n\nTo keep the subreddit feed from being overwhelmed (particularly with the rapid influx of AI-generated projects) all new projects can only be posted here.\n\n**How this thread works:**\n\n* **A new thread will be posted every {day}.**\n* **You can post here ANY day of the week.** You do not have to wait until {day} to share your new project.\n* **Standalone new project posts will be removed** and moved to the current week's megathread.\n* **Vote for your favorites in the [showcase]({showcase}).** At the end of the week, the top {count} projects get their own post.\n\nTo find past New Project Megathreads just use the [search](https://www.reddit.com/r/{subreddit}/search/?q=%22New%20Project%20Megathread%20-%22&type=posts&sort=new).\n\n## Posting a New Project\n\nPlease use the following template in your top-level comment. Once every line is filled in, your project shows up in the showcase.\n\n{template}\n\nPlease keep our rules on self promotion in mind as well.\n\nCheers,\n\nThe r/{subreddit} mod team",
+            "validationEndpoint": "/internal/settings/thread-body"
+          },
+          "threadFlair": {
+            "type": "string",
+            "label": "Flair",
+            "helpText": "The name of a post flair. Ignored if there is no such flair.",
+            "defaultValue": "New Project Megathread"
+          }
+        }
+      },
+      "showcase": {
+        "type": "group",
+        "label": "Showcase and voting",
+        "fields": {
+          "showcaseTitle": {
+            "type": "string",
+            "label": "Title",
+            "helpText": "You can use {date}.",
+            "defaultValue": "New Project Showcase - Week of {date}"
+          },
+          "showcaseFlair": {
+            "type": "string",
+            "label": "Flair",
+            "helpText": "The name of a post flair. Leave empty for none.",
+            "defaultValue": ""
+          },
           "showVotes": {
             "type": "boolean",
-            "label": "Show vote counts while voting is open",
+            "label": "Show vote counts during the week",
             "defaultValue": true
           },
           "minAccountAgeDays": {
@@ -208,7 +276,7 @@
         "fields": {
           "winnerCount": {
             "type": "number",
-            "label": "Winners per round",
+            "label": "Winners per week",
             "defaultValue": 3
           },
           "minVotes": {
@@ -236,33 +304,17 @@
             "label": "Days the author has to publish it",
             "defaultValue": 7
           },
-          "winnerFlairId": {
+          "winnerFlair": {
             "type": "string",
-            "label": "Flair template ID for winners' posts",
-            "helpText": "Leave empty for no flair.",
-            "defaultValue": ""
-          }
-        }
-      },
-      "messages": {
-        "type": "group",
-        "label": "Messages",
-        "helpText": "Leave a message empty to use the default. You can use {name}, {url}, {title}, {count} and {subreddit}. The winner message also has {rank} and {days}.",
-        "fields": {
-          "addedComment": {
-            "type": "paragraph",
-            "label": "Comment on a post that joined the round",
-            "defaultValue": ""
-          },
-          "queuedComment": {
-            "type": "paragraph",
-            "label": "Comment on a post that waits for the next round",
+            "label": "Flair",
+            "helpText": "The name of a post flair. Leave empty for none.",
             "defaultValue": ""
           },
           "winnerMessage": {
             "type": "paragraph",
-            "label": "Private message to winners who can publish their post",
-            "defaultValue": ""
+            "label": "Message to winners",
+            "helpText": "You can use {title}, {rank}, {url}, {days} and {subreddit}.",
+            "defaultValue": "Congratulations! Your project **{title}** came #{rank} in this week's showcase on r/{subreddit}.\n\nYou can now give it its own post: [open the showcase]({url}) and choose \"Create post\". You can edit the text first. The offer is open for {days} days."
           }
         }
       }

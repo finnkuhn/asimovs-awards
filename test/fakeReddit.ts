@@ -1,6 +1,9 @@
 // A small Reddit in memory, for the parts @devvit/test doesn't cover (comments, moderation, messages).
-import { reddit } from '@devvit/web/server';
+import { context, reddit } from '@devvit/web/server';
 import { vi } from 'vitest';
+
+/** The app's own account. The test harness has a fixed name for it. */
+export let APP = '';
 
 export type FakePost = ReturnType<typeof makePost>;
 export type FakeComment = ReturnType<typeof makeComment>;
@@ -16,6 +19,7 @@ function makePost(fields: Record<string, unknown>) {
     spam: false,
     nsfw: false,
     removed: true,
+    removedBy: undefined as string | undefined,
     removedByCategory: 'moderator' as string | undefined,
     stickied: false,
     runAs: 'APP',
@@ -24,6 +28,9 @@ function makePost(fields: Record<string, unknown>) {
     remove: vi.fn(async () => void (post.removed = true)),
     sticky: vi.fn(async () => void (post.stickied = true)),
     unsticky: vi.fn(async () => void (post.stickied = false)),
+    edit: vi.fn(async (o: { text: string }) => void (post.body = o.text)),
+    delete: vi.fn(async () => void (post.authorName = '[deleted]')),
+    setSuggestedCommentSort: vi.fn(async () => {}),
   };
   return post;
 }
@@ -35,24 +42,26 @@ function makeComment(fields: Record<string, unknown>) {
     parentId: 't3_x',
     body: '',
     authorId: 't2_app' as string | undefined,
-    authorName: 'app',
+    authorName: APP,
     createdAt: new Date(),
     score: 1,
     removed: false,
     spam: false,
-    deleted: false,
+    approved: false,
     runAs: 'APP',
     ...fields,
-    approve: vi.fn(async () => {}),
+    approve: vi.fn(async () => void (comment.approved = true)),
+    edit: vi.fn(async (o: { text: string }) => void (comment.body = o.text)),
     lock: vi.fn(async () => {}),
     distinguish: vi.fn(async () => {}),
-    delete: vi.fn(async () => void (comment.deleted = true)),
-    replies: { get: async () => [] as unknown[] },
+    delete: vi.fn(async () => void (comment.authorName = '[deleted]')),
   };
   return comment;
 }
 
 export function fakeReddit() {
+  APP = context.appSlug;
+  if (!APP) throw new Error('The test harness has no app name');
   const posts = new Map<string, FakePost>();
   const comments: FakeComment[] = [];
   const messages: { to: string; subject: string; text: string }[] = [];
@@ -65,7 +74,6 @@ export function fakeReddit() {
   };
   const addComment = (fields: Record<string, unknown>) => {
     const comment = makeComment({ id: `t1_c${next++}`, ...fields });
-    comment.replies.get = async () => comments.filter((c) => c.parentId === comment.id);
     comments.push(comment);
     return comment;
   };
@@ -73,10 +81,13 @@ export function fakeReddit() {
     vi.spyOn(reddit as never, name as never).mockImplementation(fn as never);
 
   mock('submitCustomPost', async (o: { title: string }) =>
-    addPost({ title: o.title, authorName: 'asimovs-awards', removed: false })
+    addPost({ title: o.title, authorId: 't2_app', authorName: APP, removed: false, removedByCategory: undefined })
   );
-  const submitPost = mock('submitPost', async (o: { title: string; text: string; runAs: string }) =>
-    addPost({ title: o.title, body: o.text, runAs: o.runAs, removed: false })
+  const submitPost = mock('submitPost', async (o: { title: string; text: string; runAs?: string }) =>
+    addPost({
+      title: o.title, body: o.text, runAs: o.runAs ?? 'APP', removed: false, removedByCategory: undefined,
+      ...(o.runAs === 'USER' ? {} : { authorId: 't2_app', authorName: APP }),
+    })
   );
   mock('submitComment', async (o: { id: string; text: string; runAs?: string }) =>
     addComment({
@@ -88,12 +99,17 @@ export function fakeReddit() {
   );
   mock('getPostById', async (id: string) => posts.get(id));
   mock('getCommentById', async (id: string) => comments.find((c) => c.id === id));
-  const approve = mock('approve', async (id: string) => void (posts.get(id)!.removed = false));
+  mock('getComments', (o: { postId: string }) => ({
+    // Reddit leaves deleted comments without replies out of the list
+    all: async () => comments.filter((c) => c.parentId === o.postId && c.authorName !== '[deleted]'),
+  }));
+  mock('getSnoovatarUrl', async () => undefined);
+  mock('getPostFlairTemplates', async () => [{ id: 'flair-1', text: 'Winner' }]);
   const remove = mock('remove', async () => {});
   const setPostFlair = mock('setPostFlair', async () => {});
   mock('sendPrivateMessage', async (m: (typeof messages)[number]) => void messages.push(m));
   const user = { createdAt: new Date('2020-01-01'), linkKarma: 100, commentKarma: 100 };
   mock('getCurrentUser', async () => user);
 
-  return { posts, comments, messages, user, addPost, addComment, submitPost, approve, remove, setPostFlair };
+  return { posts, comments, messages, user, addPost, addComment, submitPost, remove, setPostFlair };
 }

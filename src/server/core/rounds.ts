@@ -1,64 +1,93 @@
-// The weekly cycle: open a round, close it, reward the winners, open the next one.
-import { context, reddit } from '@devvit/web/server';
-import { activateEntry, postUrl } from './intake';
-import { attempt, withRetry } from './retry';
-import { loadSettings, type Settings } from './settings';
+// The weekly cycle. Each round has two posts: the megathread, where projects are posted and discussed, and the
+// showcase with the app, where people vote. Every step can be repeated, so whatever gets interrupted is finished
+// by the next tick.
+import { context, reddit, type Post } from '@devvit/web/server';
+import { cleanUpFirstVersion } from './legacy';
+import { addWaitingReplies, syncThread } from './projects';
+import { findFlairId, findPost, postUrl, say } from './reddit';
+import { attempt } from './retry';
+import { fill, loadSettings, type Settings } from './settings';
 import * as store from './store';
 import type { Round, T3 } from './store';
-import { escapeMarkdown, nextRoundEnd, rankEntries } from './text';
+import { renderTemplate } from './template';
+import { DAYS, escapeMarkdown, formatDate, nextWeekly, rankEntries } from './text';
 import { rewardWinner } from './winners';
 
 const LOCK_SECONDS = 120;
 
-const endOf = (config: Settings, from: number) =>
-  nextRoundEnd(from, config.endDay, config.endHour, Math.max(48, config.lateHours + 24));
+// --- Opening ---------------------------------------------------------------------------------------
 
-async function openRound(id: number, config: Settings): Promise<Round> {
-  const now = Date.now();
-  const date = new Date(now).toLocaleDateString('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
-  const post = await reddit.submitCustomPost({
-    subredditName: context.subredditName,
-    title: `${config.name} - Week of ${date}`,
-    entry: 'default',
-    postData: { round: id },
-    textFallback: {
-      text: `Vote for the new projects you like best. At the end of the week, the top ${config.winnerCount} get their own post. Open this post in the Reddit app or on reddit.com to vote. You can discuss each project in the comments.`,
-    },
-    ...(config.roundFlairId ? { flairId: config.roundFlairId } : {}),
-  });
+const placeholders = (round: Round, config: Settings) => ({
+  date: formatDate(round.startedAt, config.timeZone),
+  day: DAYS[config.day]!,
+  count: config.winnerCount,
+  subreddit: context.subredditName,
+  showcase: round.postId ? postUrl(round.postId) : '',
+  template: renderTemplate(config.fields),
+});
+
+async function finishPost(post: Post, config: Settings): Promise<void> {
   await store.markOwnPost(post.id);
-  const round: Round = {
-    id,
-    status: 'open',
-    postId: post.id as T3,
-    startedAt: now,
-    endsAt: endOf(config, now),
-  };
+  await attempt('approve post', () => post.approve());
+  if (config.pinPosts) await attempt('pin post', () => post.sticky());
+}
+
+/** Create whichever of the round's two posts is missing */
+async function openRound(round: Round, config: Settings): Promise<Round> {
   await store.saveRound(round);
-  await store.setCurrentRoundId(id);
-  await attempt('approve round post', () => post.approve());
-  if (config.stickyRound) await attempt('sticky round post', () => post.sticky());
-  await activateWaiting(round);
-  console.log(`[ROUND ${id}] Opened as ${post.id}, ends ${new Date(round.endsAt).toISOString()}`);
+  await store.setCurrentRoundId(round.id);
+  const flair = async (name: string) => {
+    const flairId = await findFlairId(name);
+    return flairId ? { flairId } : {};
+  };
+
+  if (!round.postId) {
+    const post = await reddit.submitCustomPost({
+      subredditName: context.subredditName,
+      title: fill(config.showcaseTitle, placeholders(round, config)).slice(0, 300),
+      entry: 'default',
+      postData: { round: round.id },
+      textFallback: {
+        text: `Vote for the new projects you like best. The top ${config.winnerCount} get their own post. Open this post in the Reddit app or on reddit.com to vote.`,
+      },
+      ...(await flair(config.showcaseFlair)),
+    });
+    round.postId = post.id;
+    await store.saveRound(round);
+    await finishPost(post, config);
+  }
+  if (!round.threadId) {
+    const post = await reddit.submitPost({
+      subredditName: context.subredditName,
+      title: fill(config.threadTitle, placeholders(round, config)).slice(0, 300),
+      text: fill(config.threadBody, placeholders(round, config)),
+      sendreplies: false,
+      ...(await flair(config.threadFlair)),
+    });
+    round.threadId = post.id;
+    await store.saveRound(round);
+    await finishPost(post, config);
+    await attempt('sort megathread', () => post.setSuggestedCommentSort('NEW'));
+  }
+  round.status = 'open';
+  await store.saveRound(round);
+  console.log(`[ROUND ${round.id}] Open until ${new Date(round.endsAt).toISOString()}`);
   return round;
 }
 
-/** Entries that still need to join the round, or whose comment couldn't be created earlier */
-async function activateWaiting(round: Round): Promise<void> {
-  for (const entry of await store.getEntries(round.id)) {
-    if (entry.state === 'queued' || (entry.state === 'active' && !entry.commentId)) {
-      await activateEntry(entry, round);
-    }
-  }
+function newRound(id: number, config: Settings): Round {
+  const now = Date.now();
+  const endsAt = nextWeekly(now, config.day, config.hour, config.timeZone);
+  return { id, status: 'opening', postId: null, threadId: null, startedAt: now, endsAt };
 }
 
-/** Every step can be repeated, so a round whose closing was interrupted is finished by the next tick */
+// --- Closing ---------------------------------------------------------------------------------------
+
 async function closeRound(round: Round, config: Settings): Promise<void> {
+  if (round.status === 'open') {
+    // Catch the last changes, such as comments that were just approved
+    await attempt('read megathread before closing', () => syncThread(round, config));
+  }
   // From here on no more votes count
   round.status = 'closing';
   await store.saveRound(round);
@@ -77,101 +106,137 @@ async function closeRound(round: Round, config: Settings): Promise<void> {
     await store.updateEntry(entry.id, { rank: entry.rank });
     winners.push(entry);
   }
-
   for (const winner of winners) await rewardWinner(winner, round, config);
-
-  if (entries.length > 0 && (await store.once(`results:${round.id}`))) {
-    const lines = winners.map(
-      (w) => `${w.rank}. **${escapeMarkdown(w.title)}** by u/${w.author} (${votes.get(w.id) ?? 0} votes)`
-    );
-    const text = lines.length
-      ? `**This round is over. The winners are:**\n\n${lines.join('\n')}\n\nThanks to everyone who took part and voted!`
-      : `**This round is over.** No project reached the ${config.minVotes} votes needed to win this time.`;
-    try {
-      const comment = await reddit.submitComment({ id: round.postId, text });
-      await attempt('pin results', () => comment.distinguish(true));
-    } catch (error) {
-      console.error(`[ERROR] Couldn't post the results of round ${round.id}:`, error);
-    }
+  for (const id of [round.postId, round.threadId]) {
+    const post = id ? await findPost(id) : null;
+    if (post?.stickied) await attempt('unpin post', () => post.unsticky());
   }
-  await attempt('unsticky round post', async () => {
-    const post = await reddit.getPostById(round.postId);
-    if (post.stickied) await post.unsticky();
-  });
-
   round.status = 'closed';
   await store.saveRound(round);
   await store.expireRound(round.id);
-  console.log(`[ROUND ${round.id}] Closed with ${entries.length} entries and ${winners.length} winners`);
+  console.log(`[ROUND ${round.id}] Closed with ${entries.length} projects and ${winners.length} winners`);
 }
 
-/** After installing, the first round waits for the next scheduled time, so moderators can set things up first */
-async function isFirstStartDue(config: Settings, now: number): Promise<boolean> {
-  const flag = `first-start:${config.endDay}:${config.endHour}`; // changing the schedule plans it anew
-  const planned = Number(await store.getFlag(flag));
-  if (planned) return now >= planned;
-  const next = nextRoundEnd(now, config.endDay, config.endHour, 0);
-  await store.setFlag(flag, String(next));
-  console.log(`[ROUND 1] Will be posted at ${new Date(next).toISOString()}`);
-  return false;
-}
-
-/** Runs every few minutes */
-export async function tick(): Promise<void> {
-  await store.withLock('rounds', LOCK_SECONDS, async () => {
-    const round = await store.getCurrentRound();
-    const config = await loadSettings();
-    const now = Date.now();
-    if (!round) {
-      if (config.autoStart && (await isFirstStartDue(config, now))) await openRound(1, config);
-      return;
-    }
-
-    if (round.status === 'open' && now < round.endsAt) {
-      await activateWaiting(round);
-      return;
-    }
-    if (round.status !== 'closed') await closeRound(round, config);
-    if (!(await store.getFlag('stopped'))) await openRound(round.id + 1, config);
+/** Announce the results in the old megathread, together with a link to the new one */
+async function announce(round: Round, config: Settings, next?: Round): Promise<void> {
+  if (!round.threadId || !(await store.once(`results:${round.id}`))) return;
+  const threadId = round.threadId;
+  const votes = await store.getVotes(round.id);
+  const winners = (await store.getEntries(round.id))
+    .filter((e) => e.rank !== null && e.state === 'active')
+    .sort((a, b) => a.rank! - b.rank!);
+  const list = winners.map((w) => {
+    const count = votes.get(w.id) ?? 0;
+    return `${w.rank}. **${escapeMarkdown(w.title)}** by u/${w.author} (${count} ${count === 1 ? 'vote' : 'votes'})`;
   });
+  const text = [
+    list.length ? "**This week's winners:**" : '**This week is over.**',
+    ...(list.length ? [list.join('\n')] : [`No project reached the ${config.minVotes} votes needed to win.`]),
+    ...(next?.threadId ? [`Have a new project? Post it in the [current megathread](${postUrl(next.threadId)}).`] : []),
+  ].join('\n\n');
+  await attempt('announce results', () => say(threadId, text, { pin: true, lock: true }));
 }
 
-/** Menu: start the showcase, or go to the round that's already open */
-export async function start(): Promise<Round | undefined> {
-  return store.withLock('rounds', LOCK_SECONDS, async () => {
-    const round = await store.getCurrentRound();
-    if (round && round.status !== 'closed') return round;
-    await store.clearFlag('stopped');
-    return openRound((await store.getCurrentRoundId()) + 1, await loadSettings());
-  });
-}
+// --- Keeping things in order -----------------------------------------------------------------------
 
-/** Menu: end the round now, and either go on with the next one or stop */
-export async function endNow(goOn: boolean): Promise<Round | 'stopped' | undefined> {
-  return store.withLock('rounds', LOCK_SECONDS, async () => {
-    const round = await store.getCurrentRound();
-    if (!round) return undefined;
-    const config = await loadSettings();
-    if (goOn) await store.clearFlag('stopped');
-    else await store.setFlag('stopped', '1');
-    if (round.status !== 'closed') {
-      round.endsAt = Math.min(round.endsAt, Date.now());
-      await closeRound(round, config);
-    }
-    return goOn ? openRound(round.id + 1, config) : 'stopped';
-  });
+/**
+ * Other bots and filters treat the app's posts and the winners' posts like any new post. Undo that, but only for
+ * the bots named in the settings, AutoModerator and Reddit's filters, never for a person. It gives up after a
+ * while, so two bots can't fight forever.
+ */
+export async function protectPost(post: Post, config: Settings): Promise<void> {
+  if (!post.removed && !post.spam) return;
+  const by = post.removedBy?.toLowerCase() ?? '';
+  const automatic =
+    [...config.botAccounts, 'automoderator', context.appSlug.toLowerCase()].includes(by) ||
+    ['reddit', 'automod_filtered'].includes(post.removedByCategory ?? '');
+  if (!automatic) return;
+  if ((await store.countUp(`protect:${post.id}`, 24)) > 10) {
+    console.warn(`[PROTECT] ${post.id} keeps getting removed (${by || post.removedByCategory}), leaving it alone`);
+    return;
+  }
+  await attempt('approve own post', () => post.approve());
+  console.log(`[PROTECT] Approved ${post.id} again (removed by ${by || post.removedByCategory})`);
 }
 
 /**
- * Other moderation bots treat the showcase's own posts like any new post. Undo that for the accounts named in the
- * settings, but never for a human moderator, and give up after a few times so two bots can't fight forever.
+ * A moderator removed or deleted one of the round's posts. Without its megathread the round can't go on, so a new
+ * one starts. A missing showcase is just made again, with all projects and votes.
  */
-export async function protectOwnPost(postId: T3): Promise<void> {
-  if (!(await store.isOwnPost(postId))) return;
-  if ((await store.countUp(`reapprove:${postId}`, 24)) > 3) {
-    console.warn(`[PROTECT] ${postId} keeps getting removed, leaving it alone: ${postUrl(postId)}`);
-    return;
+async function replaceMissingPosts(round: Round, config: Settings): Promise<Round | undefined> {
+  const missing = async (id: T3 | null) => {
+    const post = id ? await findPost(id) : null;
+    if (post) await protectPost(post, config);
+    return post === null || (post !== undefined && post.removed);
+  };
+  const [thread, showcase] = [await missing(round.threadId), await missing(round.postId)];
+  if (!thread && !showcase) return undefined;
+  if ((await store.countUp('replace', 24)) > 3) {
+    console.warn('[ROUND] The posts keep getting removed. Turn off "Active" in the settings to stop the app.');
+    return undefined;
   }
-  await withRetry('re-approve', () => reddit.approve(postId));
-  console.log(`[PROTECT] Approved ${postId} again after a source account removed it`);
+  if (!thread) {
+    round.postId = null;
+    return openRound(round, config).then(async (r) => {
+      const post = await findPost(r.threadId!);
+      if (post) await attempt('update link', () => post.edit({ text: fill(config.threadBody, placeholders(r, config)) }));
+      return r;
+    });
+  }
+  const old = round.postId ? await findPost(round.postId) : null;
+  if (old) await attempt('delete showcase', () => old.delete());
+  round.status = 'closed';
+  await store.saveRound(round);
+  await store.once(`results:${round.id}`); // nothing to announce
+  console.log(`[ROUND ${round.id}] Its megathread is gone, starting a new round`);
+  return openRound(newRound(round.id + 1, config), config);
+}
+
+/** Runs every minute, and right after installing or updating. `full` also reads the whole megathread. */
+export async function tick(full: boolean): Promise<void> {
+  await store.withLock('rounds', LOCK_SECONDS, async () => {
+    await attempt('clean up', cleanUpFirstVersion);
+    const config = await loadSettings();
+    let round = await store.getCurrentRound();
+
+    if (round?.status === 'opening' && config.active) round = await openRound(round, config);
+    if (round?.status === 'closing' || (round?.status === 'open' && Date.now() >= round.endsAt)) {
+      await closeRound(round, config);
+    }
+    if ((!round || round.status === 'closed') && config.active) {
+      round = await openRound(newRound((await store.getCurrentRoundId()) + 1, config), config);
+    }
+    if (!round) return;
+
+    const last = round.status === 'open' ? await store.getRound(round.id - 1) : round;
+    if (last?.status === 'closed') await announce(last, config, round.status === 'open' ? round : undefined);
+
+    // Other bots act within seconds, sometimes after the app's own approval went through
+    for (const id of await store.getOwnPostsSince(Date.now() - 60 * 60_000)) {
+      const post = await findPost(id);
+      if (post) await protectPost(post, config);
+    }
+    if (round.status !== 'open') return;
+    if (full) {
+      round = (await replaceMissingPosts(round, config)) ?? round;
+      await attempt('read megathread', () => syncThread(round!, config));
+    }
+    await addWaitingReplies(config);
+  });
+}
+
+/** Menu: end this week now. The next one starts right away, unless the app is turned off. */
+export async function endNow(): Promise<Round | undefined> {
+  const ended = await store.withLock('rounds', LOCK_SECONDS, async () => {
+    const round = await store.getCurrentRound();
+    if (!round || round.status === 'opening') return false;
+    if (round.status === 'open') {
+      round.endsAt = Math.min(round.endsAt, Date.now());
+      await store.saveRound(round);
+    }
+    return true;
+  });
+  if (!ended) return undefined;
+  await tick(false);
+  return store.getCurrentRound();
 }

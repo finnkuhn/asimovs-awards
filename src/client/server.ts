@@ -1,9 +1,7 @@
 import { showToast } from '@devvit/web/client';
 import type { EntryView, ErrorResponse, InitResponse } from '../shared/api';
 
-export async function get<T>(path: string): Promise<T> {
-  return read<T>(await fetch(path));
-}
+export const loadShowcase = async () => read<InitResponse>(await fetch('/api/init'));
 
 export async function post<T>(path: string, body: unknown = {}): Promise<T> {
   return read<T>(
@@ -21,13 +19,8 @@ async function read<T>(res: Response): Promise<T> {
   return data;
 }
 
-export const loadShowcase = () => get<InitResponse>('/api/init');
-
 export const report = (error: unknown) =>
   showToast(error instanceof Error ? error.message : 'Something went wrong. Please try again.');
-
-export const postUrl = (subreddit: string, postId: string) =>
-  `https://www.reddit.com/r/${subreddit}/comments/${postId.replace(/^t3_/, '')}`;
 
 function hash(text: string): number {
   let h = 2166136261;
@@ -37,15 +30,16 @@ function hash(text: string): number {
 }
 
 /** A different order for everyone, so no project gains from being first. It stays the same between visits. */
-export function shuffled(entries: EntryView[], seed: string): EntryView[] {
-  return [...entries].sort((a, b) => hash(seed + a.id) - hash(seed + b.id));
-}
+export const shuffled = (entries: EntryView[], seed: string): EntryView[] =>
+  [...entries].sort((a, b) => hash(seed + a.id) - hash(seed + b.id));
 
 export const byRank = (entries: EntryView[]) =>
   entries.filter((e) => e.rank !== null).sort((a, b) => a.rank! - b.rank!);
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-export { plural };
+/** As on Reddit: 1204 is "1.2K" */
+export const short = (n: number) => (n < 1000 ? String(n) : `${Math.floor(n / 100) / 10}K`);
+
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export function timeLeft(until: number, now = Date.now()): string {
   const minutes = Math.max(1, Math.ceil((until - now) / 60_000));
@@ -54,9 +48,10 @@ export function timeLeft(until: number, now = Date.now()): string {
   return hours < 48 ? plural(hours, 'hour') : plural(Math.round(hours / 24), 'day');
 }
 
+/** As on Reddit: "5m ago", "3h ago", "2d ago" */
 export function timeAgo(then: number): string {
   const minutes = Math.floor((Date.now() - then) / 60_000);
-  if (minutes < 1) return 'just now';
+  if (minutes < 1) return 'now';
   if (minutes < 60) return `${minutes}m ago`;
   const hours = Math.floor(minutes / 60);
   return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
@@ -65,8 +60,8 @@ export function timeAgo(then: number): string {
 export const hostOf = (link: string) => {
   try {
     const url = new URL(link);
-    const path = /^(www\.)?(github\.com|gitlab\.com|codeberg\.org)$/.test(url.hostname) ? url.pathname : '';
-    return (url.hostname.replace(/^www\./, '') + path).replace(/\/$/, '');
+    const repo = /^(www\.)?(github\.com|gitlab\.com|codeberg\.org)$/.test(url.hostname) ? url.pathname : '';
+    return (url.hostname.replace(/^www\./, '') + repo).replace(/\/$/, '');
   } catch {
     return link;
   }

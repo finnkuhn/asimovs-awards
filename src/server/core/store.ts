@@ -1,58 +1,75 @@
 // Everything the app keeps in Redis. Storage is per subreddit, so keys don't need a subreddit in them.
+// All keys start with "v2:", because the first test version used the same names for something else.
 //
-//   round:current           number of the newest round (unset: the showcase was never started)
+//   current                 number of the newest round (unset: there has never been one)
 //   round:<n>               hash: Round
 //   round:<n>:entries       zset: entry ID -> time added
 //   round:<n>:votes         zset: entry ID -> votes
 //   myvotes:<n>:<userId>    hash: entry ID -> "1"
-//   entry:<postId>          hash: Entry. An entry's ID is the ID of the post it was made from
-//   comment:<commentId>     entry ID, for the comment that stands for an entry in the round's post
+//   thread:<postId>         number of the round a megathread belongs to
+//   entry:<commentId>       hash: Entry. An entry's ID is the ID of its comment in the megathread
+//   source:<postId>         entry ID, for entries made from a post
+//   offer:<commentId>       Offer to move a removed post, made in this comment
+//   waiting                 zset: accepted offers that came in while no round was open
+//   reply:<commentId>       entry ID, for comments in an entry's discussion
+//   notice:<commentId>      the app's reply to a comment that's missing something
 //   wins:<userId>           zset: entry ID -> time the offer ends
-//   own:<postId>            set for posts the source accounts must leave alone (rounds and winners)
+//   own                     zset: the app's own posts and the winners' posts -> time added
 import { redis } from '@devvit/web/server';
 import type { ClaimState, EntryState } from '../../shared/api';
 
 export type T1 = `t1_${string}`;
 export type T3 = `t3_${string}`;
 
-/** closing: the round is over and its results are being handed out */
-export type RoundStatus = 'open' | 'closing' | 'closed';
+/** opening: its posts are being created. closing: voting is over and the results are being handed out */
+export type RoundStatus = 'opening' | 'open' | 'closing' | 'closed';
 
 export type Round = {
   id: number;
   status: RoundStatus;
-  postId: T3;
+  /** The post with the app */
+  postId: T3 | null;
+  /** The megathread */
+  threadId: T3 | null;
   startedAt: number;
   endsAt: number;
 };
 
 export type Entry = {
-  id: T3;
+  id: T1;
   round: number;
   state: EntryState;
   authorId: string;
   author: string;
+  avatar: string | null;
   title: string;
-  body: string;
   link: string | null;
+  summary: string;
+  body: string;
   addedAt: number;
-  commentId: T1 | null;
   comments: number;
   rank: number | null;
   claim: ClaimState | null;
   winnerPostId: T3 | null;
+  /** The removed post this entry was made from, if it didn't come from a comment */
+  sourcePostId: T3 | null;
 };
 
 const KEEP_SECONDS = 70 * 24 * 60 * 60;
 
-const roundKey = (n: number) => `round:${n}`;
-const entriesKey = (n: number) => `round:${n}:entries`;
-const votesKey = (n: number) => `round:${n}:votes`;
-const myVotesKey = (n: number, userId: string) => `myvotes:${n}:${userId}`;
-const entryKey = (id: string) => `entry:${id}`;
-const commentKey = (id: string) => `comment:${id}`;
-const winsKey = (userId: string) => `wins:${userId}`;
-const ownKey = (id: string) => `own:${id}`;
+const roundKey = (n: number) => `v2:round:${n}`;
+const entriesKey = (n: number) => `v2:round:${n}:entries`;
+const votesKey = (n: number) => `v2:round:${n}:votes`;
+const myVotesKey = (n: number, userId: string) => `v2:myvotes:${n}:${userId}`;
+const entryKey = (id: string) => `v2:entry:${id}`;
+const sourceKey = (postId: string) => `v2:source:${postId}`;
+const replyKey = (id: string) => `v2:reply:${id}`;
+const noticeKey = (id: string) => `v2:notice:${id}`;
+const threadKey = (postId: string) => `v2:thread:${postId}`;
+const winsKey = (userId: string) => `v2:wins:${userId}`;
+const offerKey = (id: string) => `v2:offer:${id}`;
+const WAITING = 'v2:waiting';
+const OWN = 'v2:own';
 
 const inDays = (days: number) => new Date(Date.now() + days * 86_400_000);
 
@@ -60,7 +77,7 @@ const inDays = (days: number) => new Date(Date.now() + days * 86_400_000);
 
 /** Run `fn` unless someone else holds the lock. Returns undefined if it didn't run. */
 export async function withLock<T>(name: string, seconds: number, fn: () => Promise<T>): Promise<T | undefined> {
-  const key = `lock:${name}`;
+  const key = `v2:lock:${name}`;
   const token = Math.random().toString(36).slice(2);
   await redis.set(key, token, { nx: true, expiration: new Date(Date.now() + seconds * 1000) });
   if ((await redis.get(key)) !== token) return undefined;
@@ -74,34 +91,35 @@ export async function withLock<T>(name: string, seconds: number, fn: () => Promi
 /** True the first time it's called for `name` */
 export async function once(name: string): Promise<boolean> {
   const token = Math.random().toString(36).slice(2);
-  await redis.set(`once:${name}`, token, { nx: true, expiration: inDays(70) });
-  return (await redis.get(`once:${name}`)) === token;
+  await redis.set(`v2:once:${name}`, token, { nx: true, expiration: inDays(70) });
+  return (await redis.get(`v2:once:${name}`)) === token;
 }
 
 export async function countUp(name: string, hours: number): Promise<number> {
-  const count = await redis.incrBy(`count:${name}`, 1);
-  if (count === 1) await redis.expire(`count:${name}`, hours * 3600);
+  const count = await redis.incrBy(`v2:count:${name}`, 1);
+  if (count === 1) await redis.expire(`v2:count:${name}`, hours * 3600);
   return count;
 }
 
 // --- Rounds ------------------------------------------------------------------------------------
 
 export async function getCurrentRoundId(): Promise<number> {
-  return Number((await redis.get('round:current')) ?? 0);
+  return Number((await redis.get('v2:current')) ?? 0);
 }
 
 export async function setCurrentRoundId(id: number): Promise<void> {
-  await redis.set('round:current', String(id));
+  await redis.set('v2:current', String(id));
 }
 
 export async function getRound(id: number): Promise<Round | undefined> {
   if (!id) return undefined;
   const h = await redis.hGetAll(roundKey(id));
-  if (!h?.postId) return undefined;
+  if (!h?.status) return undefined;
   return {
     id,
     status: h.status as RoundStatus,
-    postId: h.postId as T3,
+    postId: (h.postId as T3) || null,
+    threadId: (h.threadId as T3) || null,
     startedAt: Number(h.startedAt),
     endsAt: Number(h.endsAt),
   };
@@ -114,10 +132,16 @@ export async function getCurrentRound(): Promise<Round | undefined> {
 export async function saveRound(round: Round): Promise<void> {
   await redis.hSet(roundKey(round.id), {
     status: round.status,
-    postId: round.postId,
+    postId: round.postId ?? '',
+    threadId: round.threadId ?? '',
     startedAt: String(round.startedAt),
     endsAt: String(round.endsAt),
   });
+  if (round.threadId) await redis.set(threadKey(round.threadId), String(round.id), { expiration: inDays(70) });
+}
+
+export async function getRoundByThread(postId: string): Promise<Round | undefined> {
+  return getRound(Number((await redis.get(threadKey(postId))) ?? 0));
 }
 
 /** A closed round's data goes away by itself after ten weeks */
@@ -140,20 +164,22 @@ export async function getEntry(id: string): Promise<Entry | undefined> {
   const h = await redis.hGetAll(entryKey(id));
   if (!h?.state) return undefined;
   return {
-    id: id as T3,
+    id: id as T1,
     round: Number(h.round),
     state: h.state as EntryState,
     authorId: h.authorId ?? '',
     author: h.author ?? '',
+    avatar: h.avatar || null,
     title: h.title ?? '',
-    body: h.body ?? '',
     link: h.link || null,
+    summary: h.summary ?? '',
+    body: h.body ?? '',
     addedAt: Number(h.addedAt),
-    commentId: (h.commentId as T1) || null,
     comments: Math.max(0, Number(h.comments ?? 0)),
     rank: h.rank ? Number(h.rank) : null,
     claim: (h.claim as ClaimState) || null,
     winnerPostId: (h.winnerPostId as T3) || null,
+    sourcePostId: (h.sourcePostId as T3) || null,
   };
 }
 
@@ -161,14 +187,31 @@ export async function createEntry(entry: Entry): Promise<void> {
   await redis.hSet(entryKey(entry.id), serialize(entry));
   await redis.expire(entryKey(entry.id), KEEP_SECONDS);
   await redis.zAdd(entriesKey(entry.round), { member: entry.id, score: entry.addedAt });
+  if (entry.sourcePostId) await redis.set(sourceKey(entry.sourcePostId), entry.id, { expiration: inDays(70) });
+}
+
+export async function getEntryBySource(postId: string): Promise<Entry | undefined> {
+  const id = await redis.get(sourceKey(postId));
+  return id ? getEntry(id) : undefined;
 }
 
 export async function updateEntry(id: string, changes: Partial<Entry>): Promise<void> {
   await redis.hSet(entryKey(id), serialize(changes));
 }
 
-export async function countComment(id: string): Promise<void> {
-  await redis.hIncrBy(entryKey(id), 'comments', 1);
+/** Count a comment in an entry's discussion. Replies to replies count as well. */
+export async function addReply(commentId: string, parentId: string): Promise<void> {
+  const entryId = (await getEntry(parentId)) ? parentId : await redis.get(replyKey(parentId));
+  if (!entryId || !(await getEntry(entryId)) || (await redis.get(replyKey(commentId)))) return;
+  await redis.set(replyKey(commentId), entryId, { expiration: inDays(70) });
+  await redis.hIncrBy(entryKey(entryId), 'comments', 1);
+}
+
+export async function removeReply(commentId: string): Promise<void> {
+  const entryId = await redis.get(replyKey(commentId));
+  if (!entryId) return;
+  await redis.del(replyKey(commentId));
+  if (await getEntry(entryId)) await redis.hIncrBy(entryKey(entryId), 'comments', -1);
 }
 
 export async function getEntries(round: number): Promise<Entry[]> {
@@ -177,22 +220,53 @@ export async function getEntries(round: number): Promise<Entry[]> {
   return entries.filter((e): e is Entry => e !== undefined);
 }
 
-/** Forget an entry completely, e.g. because its author deleted the post */
+/** Forget an entry completely, e.g. because its author deleted the comment */
 export async function deleteEntry(entry: Entry): Promise<void> {
   await redis.zRem(entriesKey(entry.round), [entry.id]);
   await redis.zRem(votesKey(entry.round), [entry.id]);
   if (entry.authorId) await redis.zRem(winsKey(entry.authorId), [entry.id]);
-  const keys = [entryKey(entry.id), commentsCacheKey(entry.id)];
-  if (entry.commentId) keys.push(commentKey(entry.commentId));
-  await redis.del(...keys);
+  await redis.del(entryKey(entry.id));
+  if (entry.sourcePostId) await redis.del(sourceKey(entry.sourcePostId));
 }
 
-export async function linkComment(commentId: string, entryId: string): Promise<void> {
-  await redis.set(commentKey(commentId), entryId, { expiration: inDays(70) });
+export async function getNotice(commentId: string): Promise<{ id: T1; text: string } | undefined> {
+  const json = await redis.get(noticeKey(commentId));
+  return json ? (JSON.parse(json) as { id: T1; text: string }) : undefined;
 }
 
-export async function getEntryIdByComment(commentId: string): Promise<string | undefined> {
-  return redis.get(commentKey(commentId));
+export async function setNotice(commentId: string, notice: { id: T1; text: string } | null): Promise<void> {
+  if (notice) await redis.set(noticeKey(commentId), JSON.stringify(notice), { expiration: inDays(70) });
+  else await redis.del(noticeKey(commentId));
+}
+
+/** Remember that the app asked a post's author whether it may add their project */
+export type Offer = {
+  postId: T3;
+  /** What the author already answered, if something was still missing */
+  answers: string;
+};
+
+export async function saveOffer(commentId: string, offer: Offer): Promise<void> {
+  await redis.set(offerKey(commentId), JSON.stringify(offer), { expiration: inDays(30) });
+}
+
+export async function getOffer(commentId: string): Promise<Offer | undefined> {
+  const json = await redis.get(offerKey(commentId));
+  return json ? (JSON.parse(json) as Offer) : undefined;
+}
+
+export async function closeOffer(commentId: string): Promise<void> {
+  await redis.del(offerKey(commentId));
+}
+
+export async function addWaitingReply(commentId: string): Promise<void> {
+  await redis.zAdd(WAITING, { member: commentId, score: Date.now() });
+}
+
+export async function takeWaitingReplies(): Promise<T1[]> {
+  const rows = await redis.zRange(WAITING, 0, -1, { by: 'rank' });
+  if (rows.length) await redis.zRem(WAITING, rows.map((row) => row.member));
+  return rows.map((row) => row.member as T1);
 }
 
 // --- Votes -------------------------------------------------------------------------------------
@@ -235,45 +309,28 @@ export async function getWins(userId: string): Promise<{ entryId: string; until:
   return rows.map((row) => ({ entryId: row.member, until: row.score }));
 }
 
-// --- Posts the source accounts must leave alone --------------------------------------------------
+// --- Posts other bots must leave alone -------------------------------------------------------------
 
 export async function markOwnPost(postId: string): Promise<void> {
-  await redis.set(ownKey(postId), '1', { expiration: inDays(70) });
+  await redis.zAdd(OWN, { member: postId, score: Date.now() });
+  await redis.zRemRangeByScore(OWN, 0, Date.now() - KEEP_SECONDS * 1000);
 }
 
 export async function isOwnPost(postId: string): Promise<boolean> {
-  return (await redis.get(ownKey(postId))) !== undefined;
+  return (await redis.zScore(OWN, postId)) !== undefined;
 }
 
-// --- Small caches --------------------------------------------------------------------------------
-
-const commentsCacheKey = (entryId: string) => `cache:comments:${entryId}`;
-
-export async function getCachedComments(entryId: string): Promise<string | undefined> {
-  return redis.get(commentsCacheKey(entryId));
+export async function getOwnPostsSince(time: number): Promise<T3[]> {
+  const rows = await redis.zRange(OWN, time, Number.MAX_SAFE_INTEGER, { by: 'score' });
+  return rows.map((row) => row.member as T3);
 }
 
-export async function cacheComments(entryId: string, json: string): Promise<void> {
-  await redis.set(commentsCacheKey(entryId), json, { expiration: new Date(Date.now() + 20_000) });
-}
-
-export async function dropCachedComments(entryId: string): Promise<void> {
-  await redis.del(commentsCacheKey(entryId));
-}
+// --- Flags -----------------------------------------------------------------------------------------
 
 export async function getFlag(name: string): Promise<string | undefined> {
-  return redis.get(`flag:${name}`);
+  return redis.get(`v2:flag:${name}`);
 }
 
-export async function cacheFlag(name: string, value: string, minutes: number): Promise<void> {
-  await redis.set(`flag:${name}`, value, { expiration: new Date(Date.now() + minutes * 60_000) });
-}
-
-/** Flags without an end time */
-export async function setFlag(name: string, value: string): Promise<void> {
-  await redis.set(`flag:${name}`, value);
-}
-
-export async function clearFlag(name: string): Promise<void> {
-  await redis.del(`flag:${name}`);
+export async function setFlag(name: string, value: string, minutes: number): Promise<void> {
+  await redis.set(`v2:flag:${name}`, value, { expiration: new Date(Date.now() + minutes * 60_000) });
 }

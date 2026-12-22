@@ -1,29 +1,81 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseSettings } from '../src/server/core/settings';
-import { escapeMarkdown, excerpt, findProjectLink, mentionsLink, nextRoundEnd, rankEntries } from '../src/server/core/text';
+import * as defaults from '../src/server/core/defaults';
+import { parseFields, readSubmission, renderTemplate } from '../src/server/core/template';
+import { escapeMarkdown, excerpt, findProjectLink, formatDate, mentionsLink, nextWeekly, rankEntries } from '../src/server/core/text';
 
 const at = (s: string) => Date.parse(s);
 const HOUR = 3_600_000;
 
-describe('nextRoundEnd', () => {
-  it('finds the next chosen weekday', () => {
-    // Tuesday -> Sunday
-    expect(nextRoundEnd(at('2026-12-22T12:00Z'), 0, 18)).toBe(at('2026-12-27T18:00Z'));
+describe('nextWeekly', () => {
+  const next = (from: string, hours?: number) => nextWeekly(at(from), 5, 0, 'Europe/Berlin', hours);
+  it('is Friday at midnight in Berlin, in winter and in summer', () => {
+    expect(next('2026-12-22T12:00Z')).toBe(at('2026-12-24T23:00Z'));
+    expect(next('2026-07-06T12:00Z')).toBe(at('2026-07-09T22:00Z'));
+    expect(formatDate(at('2026-12-24T23:00Z'), 'Europe/Berlin')).toBe('25 Dec 2026');
   });
-  it('gives a full week right after a round ended', () => {
-    expect(nextRoundEnd(at('2026-12-27T18:03Z'), 0, 18)).toBe(at('2027-01-03T18:00Z'));
+  it('gives a full week right after the last one', () => {
+    expect(next('2026-12-24T23:00:20Z')).toBe(at('2026-12-31T23:00Z'));
   });
   it('skips an end that is too close', () => {
-    expect(nextRoundEnd(at('2026-12-26T12:00Z'), 0, 18)).toBe(at('2027-01-03T18:00Z'));
+    expect(next('2026-12-24T12:00Z')).toBe(at('2026-12-31T23:00Z'));
   });
-  it('always leaves time before late projects start to queue', () => {
-    for (let h = 0; h < 200; h++) {
-      const now = at('2026-12-21T00:30Z') + h * HOUR;
-      const left = nextRoundEnd(now, 3, 5, 120) - now;
-      expect(left).toBeGreaterThanOrEqual(120 * HOUR);
-      expect(left).toBeLessThan((120 + 168) * HOUR);
-    }
+  it('handles the clock change and odd time zones', () => {
+    expect(next('2027-03-25T23:00:20Z')).toBe(at('2027-04-01T22:00Z'));
+    expect(nextWeekly(at('2026-12-22T12:00Z'), 5, 9, 'Asia/Kolkata')).toBe(at('2026-12-25T03:30Z'));
+  });
+});
+
+describe('the template', () => {
+  const fields = parseFields(defaults.FIELDS);
+  const full = `* **Project Name:** Stash_box
+* **Repo/Website Link:** [GitHub](https://github.com/a/stash)
+* **Description:** Backs things up.
+
+It also restores: everything.
+* **Deployment:** Docker
+* **AI Involvement:** None`;
+
+  it('is shown the way r/selfhosted writes it', () => {
+    expect(fields.map((f) => f.label)).toEqual(['Project Name', 'Repo/Website Link', 'Description', 'Deployment', 'AI Involvement']);
+    expect(renderTemplate(fields)).toContain('* **Project Name:**\n* **Repo/Website Link:** (GitHub, GitLab, Codeberg, etc.)');
+  });
+  it('is read when filled in', () => {
+    const s = readSubmission(full, fields);
+    expect(s).toMatchObject({ title: 'Stash_box', link: 'https://github.com/a/stash', missing: [], usesTemplate: true });
+    expect(s.body).toContain('It also restores: everything.');
+    expect(s.summary).toBe('Backs things up. It also restores: everything.');
+  });
+  it.each([
+    ['no formatting', full.replace(/[*]/g, '')],
+    ['bold only', full.replace(/^\* /gm, '').replace(/\n/g, '\n\n')],
+    ['colon outside the bold', full.replace(/:\*\*/g, '**:')],
+    ['headings', full.replace(/^\* \*\*(.*?):\*\*/gm, '## $1:\n')],
+    ['escaped markdown', full.replace('Stash_box', 'Stash\\_box')],
+    ['short labels', full.replace('Project Name', 'Name').replace('Repo/Website Link', 'Repo').replace('AI Involvement', 'AI')],
+    ['hints left in', full.replace('Link:** ', 'Link:** (GitHub, GitLab, Codeberg, etc.) ').replace('Involvement:** ', 'Involvement:** (Please be transparent.) ')],
+  ])('is read with %s', (_, text) => {
+    const s = readSubmission(text, fields);
+    expect(s.missing).toEqual([]);
+    expect(s).toMatchObject({ title: 'Stash_box', link: 'https://github.com/a/stash' });
+    expect(s.body).toMatch(/AI Involvement\*\*\n\nNone$/);
+  });
+  it('keeps bold text in an answer', () => {
+    expect(readSubmission('Description: **Very** good', fields).body).toContain('**Very** good');
+  });
+  it('accepts a link without https://', () => {
+    expect(readSubmission('Repo/Website Link: codeberg.org/a/b', fields).link).toBe('https://codeberg.org/a/b');
+  });
+  it('names what is missing, also if the hints were left as they are', () => {
+    expect(readSubmission(renderTemplate(fields), fields).missing).toEqual(fields.map((f) => f.label));
+    expect(readSubmission('Project Name: X\nRepo/Website Link: soon', fields).missing).toEqual([
+      'Repo/Website Link', 'Description', 'Deployment', 'AI Involvement',
+    ]);
+    expect(readSubmission('What a great thread!', fields).usesTemplate).toBe(false);
+  });
+  it('only requires fields with a *', () => {
+    expect(readSubmission('Name: X', parseFields('Name*\nLicense: (MIT?)')).missing).toEqual([]);
   });
 });
 
@@ -71,13 +123,22 @@ it('rankEntries puts the later entry first on a tie', () => {
 
 it('parseSettings cleans up values and falls back to defaults', () => {
   const s = parseSettings({
-    winnerCount: 99, minVotes: 'abc', endDay: ['3'], endHour: 0, name: '  ',
-    sourceAccounts: 'u/Asimovs-Auditor, someone', sourcePhrases: 'New Project Megathread\n\n',
+    winnerCount: 99, minVotes: 'abc', day: ['3'], timeZone: 'Mars/Base', threadTitle: '  ', source: ['posts'],
+    botAccounts: 'u/Asimovs-Auditor, someone', removalPhrases: '',
   });
   expect(s).toMatchObject({
-    winnerCount: 10, minVotes: 3, endDay: 3, endHour: 0, name: 'New Project Showcase', winnerMode: 'offer',
-    sourceAccounts: ['asimovs-auditor', 'someone'], sourcePhrases: ['new project megathread'],
+    winnerCount: 10, minVotes: 3, day: 3, timeZone: 'UTC', threadTitle: defaults.THREAD_TITLE,
+    fromComments: false, fromPosts: true, winnerMode: 'offer',
+    botAccounts: ['asimovs-auditor', 'someone'], removalPhrases: [],
   });
+});
+
+it('the defaults in devvit.json are the ones the app falls back to', () => {
+  const groups = JSON.parse(readFileSync('devvit.json', 'utf8')).settings.subreddit as Record<
+    string, { fields: Record<string, { defaultValue: unknown }> }
+  >;
+  const shown = Object.values(groups).flatMap((g) => Object.entries(g.fields)).map(([k, f]) => [k, f.defaultValue]);
+  expect(parseSettings(Object.fromEntries(shown))).toEqual(parseSettings({}));
 });
 
 it('every page in devvit.json exists where Reddit looks for it', () => {

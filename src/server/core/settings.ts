@@ -1,44 +1,39 @@
 // The subreddit's settings, as declared in devvit.json, cleaned up and with fallbacks. They are read fresh for
 // every event, so a change applies right away.
 import { settings } from '@devvit/web/server';
-
-export const DEFAULT_TEXTS = {
-  addedComment:
-    'Your project is now in the [{name}]({url}). The community can vote and comment on it there. When the round ends, the top {count} projects get their own post.',
-  queuedComment:
-    'Your project will be in the next {name}, which starts when the current round ends. The community can then vote and comment on it, and the top {count} projects get their own post.',
-  winnerMessage:
-    'Congratulations! Your project **{title}** came #{rank} in the {name} on r/{subreddit}.\n\nYou can now give it its own post: [open the showcase]({url}) and choose "Publish my post". You can edit the text first. The offer is open for {days} days.',
-};
+import { FIELDS, SHOWCASE_TITLE, THREAD_BODY, THREAD_TITLE, WINNER_MESSAGE } from './defaults';
+import { parseFields, type Field } from './template';
+import { isTimeZone } from './text';
 
 export type Settings = {
-  name: string;
-  autoStart: boolean;
-  endDay: number;
-  endHour: number;
-  lateHours: number;
+  active: boolean;
+  day: number;
+  hour: number;
+  timeZone: string;
+  fromComments: boolean;
+  fromPosts: boolean;
+  threadTitle: string;
+  threadBody: string;
+  threadFlair: string;
+  fields: Field[];
+  maxPerAuthor: number;
+  approveComments: boolean;
+  postFlairs: string[];
+  removalPhrases: string[];
+  botAccounts: string[];
+  showcaseTitle: string;
+  showcaseFlair: string;
+  pinPosts: boolean;
+  showVotes: boolean;
+  minAccountAgeDays: number;
+  minKarma: number;
   winnerCount: number;
   minVotes: number;
   winnerMode: 'offer' | 'auto';
   claimDays: number;
-  winnerFlairId: string;
-  roundFlairId: string;
-  stickyRound: boolean;
-  sourceAccounts: string[];
-  sourcePhrases: string[];
-  intakeFlairs: string[];
-  maxPerAuthor: number;
-  showVotes: boolean;
-  minAccountAgeDays: number;
-  minKarma: number;
-  texts: typeof DEFAULT_TEXTS;
+  winnerFlair: string;
+  winnerMessage: string;
 };
-
-function list(value: unknown, separator: RegExp): string[] {
-  return typeof value === 'string'
-    ? value.split(separator).map((v) => v.trim().toLowerCase()).filter(Boolean)
-    : [];
-}
 
 export function parseSettings(raw: Record<string, unknown>): Settings {
   const num = (key: string, fallback: number, min: number, max: number) => {
@@ -47,7 +42,7 @@ export function parseSettings(raw: Record<string, unknown>): Settings {
     const n = Math.round(Number(value));
     return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
   };
-  const text = (key: string, fallback: string) => {
+  const text = (key: string, fallback = '') => {
     const value = raw[key];
     return typeof value === 'string' && value.trim() ? value.trim() : fallback;
   };
@@ -58,33 +53,46 @@ export function parseSettings(raw: Record<string, unknown>): Settings {
     const value = Array.isArray(raw[key]) ? (raw[key] as unknown[])[0] : raw[key];
     return typeof value === 'string' && value ? value : fallback;
   };
-  const endDay = Number(select('endDay', '4'));
+  // Unlike a message, a list may be emptied on purpose, so only a missing value gets the default
+  const list = (key: string, separator: RegExp, fallback = '') =>
+    (typeof raw[key] === 'string' ? (raw[key] as string) : fallback)
+      .split(separator)
+      .map((v) => v.trim().toLowerCase())
+      .filter(Boolean);
+
+  const day = Number(select('day', '5'));
+  const timeZone = text('timeZone', 'Europe/Berlin');
+  const source = select('source', 'both');
+  const fields = parseFields(text('fields', FIELDS));
 
   return {
-    name: text('name', 'New Project Showcase'),
-    autoStart: bool('autoStart', true),
-    endDay: Number.isInteger(endDay) && endDay >= 0 && endDay <= 6 ? endDay : 4,
-    endHour: num('endHour', 23, 0, 23),
-    lateHours: num('lateHours', 24, 0, 96),
+    active: bool('active', true),
+    day: Number.isInteger(day) && day >= 0 && day <= 6 ? day : 5,
+    hour: num('hour', 0, 0, 23),
+    timeZone: isTimeZone(timeZone) ? timeZone : 'UTC',
+    fromComments: source !== 'posts',
+    fromPosts: source !== 'comments',
+    threadTitle: text('threadTitle', THREAD_TITLE),
+    threadBody: text('threadBody', THREAD_BODY),
+    threadFlair: text('threadFlair', 'New Project Megathread'),
+    fields: fields.length ? fields : parseFields(FIELDS),
+    maxPerAuthor: num('maxPerAuthor', 3, 1, 50),
+    approveComments: bool('approveComments', true),
+    postFlairs: list('postFlairs', /[,\n]/),
+    removalPhrases: list('removalPhrases', /\n/, 'New Project Megathread'),
+    botAccounts: list('botAccounts', /[,\n]/, 'asimovs-auditor').map((n) => n.replace(/^\/?u\//, '')),
+    showcaseTitle: text('showcaseTitle', SHOWCASE_TITLE),
+    showcaseFlair: text('showcaseFlair'),
+    pinPosts: bool('pinPosts', true),
+    showVotes: bool('showVotes', true),
+    minAccountAgeDays: num('minAccountAgeDays', 7, 0, 365),
+    minKarma: num('minKarma', 0, 0, 10_000),
     winnerCount: num('winnerCount', 3, 1, 10),
     minVotes: num('minVotes', 3, 1, 1000),
     winnerMode: select('winnerMode', 'offer') === 'auto' ? 'auto' : 'offer',
     claimDays: num('claimDays', 7, 1, 30),
-    winnerFlairId: text('winnerFlairId', ''),
-    roundFlairId: text('roundFlairId', ''),
-    stickyRound: bool('stickyRound', true),
-    sourceAccounts: list(raw.sourceAccounts, /[,\n]/).map((n) => n.replace(/^\/?u\//, '')),
-    sourcePhrases: list(raw.sourcePhrases, /\n/),
-    intakeFlairs: list(raw.intakeFlairs, /[,\n]/),
-    maxPerAuthor: num('maxPerAuthor', 1, 1, 20),
-    showVotes: bool('showVotes', true),
-    minAccountAgeDays: num('minAccountAgeDays', 7, 0, 365),
-    minKarma: num('minKarma', 0, 0, 10_000),
-    texts: {
-      addedComment: text('addedComment', DEFAULT_TEXTS.addedComment),
-      queuedComment: text('queuedComment', DEFAULT_TEXTS.queuedComment),
-      winnerMessage: text('winnerMessage', DEFAULT_TEXTS.winnerMessage),
-    },
+    winnerFlair: text('winnerFlair'),
+    winnerMessage: text('winnerMessage', WINNER_MESSAGE),
   };
 }
 
@@ -93,7 +101,5 @@ export async function loadSettings(): Promise<Settings> {
 }
 
 export function fill(template: string, values: Record<string, string | number>): string {
-  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
-    key in values ? String(values[key]) : match
-  );
+  return template.replace(/\{(\w+)\}/g, (match, key: string) => (key in values ? String(values[key]) : match));
 }

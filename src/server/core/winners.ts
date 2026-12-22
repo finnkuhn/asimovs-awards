@@ -1,6 +1,6 @@
 // What the winners get: a post of their own.
 import { context, reddit } from '@devvit/web/server';
-import { postUrl } from './intake';
+import { postUrl, say, setFlair } from './reddit';
 import { attempt } from './retry';
 import { fill, type Settings } from './settings';
 import * as store from './store';
@@ -10,7 +10,7 @@ import { escapeMarkdown, mentionsLink } from './text';
 /** Text that's safe to show to the user */
 export class UserError extends Error {}
 
-/** The text a winner's post starts out with. Posts that were only a link become a text post with that link. */
+/** The text a winner's post starts out with */
 export function draftBody(entry: Entry): string {
   if (!entry.link || mentionsLink(entry.body, entry.link)) return entry.body;
   return `${entry.link}\n\n${entry.body}`.trim();
@@ -42,29 +42,15 @@ export async function publishWinner(
     await store.removeWin(entry.authorId, entry.id);
     console.log(`[PUBLISHED] #${entry.rank} ${entry.id} as ${created.id} (${post.runAs})`);
 
-    if (config.winnerFlairId) {
-      await attempt('set winner flair', () =>
-        reddit.setPostFlair({
-          subredditName: context.subredditName,
-          postId: created.id,
-          flairTemplateId: config.winnerFlairId,
-        })
-      );
-    }
+    await setFlair(created.id, config.winnerFlair);
     await attempt('approve winner post', () => created.approve());
-    try {
-      const note = await reddit.submitComment({
-        id: created.id,
-        text: `This project came #${entry.rank} in the [${config.name}](${postUrl(round.postId)}), voted for by the community.`,
-      });
-      await attempt('distinguish note', () => note.distinguish(true));
-      await attempt('lock note', () => note.lock());
-    } catch (error) {
-      console.error(`[ERROR] Couldn't comment on winner post ${created.id}:`, error);
-    }
+    const showcase = round.postId ? `[weekly showcase](${postUrl(round.postId)})` : 'weekly showcase';
+    await attempt('comment on winner post', () =>
+      say(created.id, `The community voted this project #${entry.rank} in the ${showcase}.`, { pin: true, lock: true })
+    );
     return created.id;
   });
-  if (!postId) throw new UserError('Your post is already being published.');
+  if (!postId) throw new UserError('Your post is already being created.');
   return postId;
 }
 
@@ -73,7 +59,7 @@ export async function rewardWinner(entry: Entry, round: Round, config: Settings)
   if (entry.claim === 'published' || entry.winnerPostId) return;
 
   if (config.winnerMode === 'auto') {
-    const credit = `*Posted for u/${entry.author}, whose project was voted #${entry.rank} in the ${config.name}.*`;
+    const credit = `*Posted for u/${entry.author}, whose project was voted #${entry.rank} in this week's showcase.*`;
     try {
       await publishWinner(entry, round, config, {
         title: entry.title,
@@ -92,10 +78,9 @@ export async function rewardWinner(entry: Entry, round: Round, config: Settings)
   await attempt(`message u/${entry.author}`, () =>
     reddit.sendPrivateMessage({
       to: entry.author,
-      subject: `Your project came #${entry.rank} in the ${config.name}`.slice(0, 100),
-      text: fill(config.texts.winnerMessage, {
-        name: config.name,
-        url: postUrl(round.postId),
+      subject: `Your project came #${entry.rank} on r/${context.subredditName}`.slice(0, 100),
+      text: fill(config.winnerMessage, {
+        url: round.postId ? postUrl(round.postId) : '',
         title: escapeMarkdown(entry.title),
         rank: entry.rank ?? '',
         days: config.claimDays,

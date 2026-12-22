@@ -4,9 +4,6 @@ import { Hono, type Context } from 'hono';
 import {
   MAX_BODY_LENGTH,
   MAX_TITLE_LENGTH,
-  type AddCommentRequest,
-  type AddCommentResponse,
-  type CommentsResponse,
   type EntryView,
   type ErrorResponse,
   type InitResponse,
@@ -16,8 +13,8 @@ import {
   type VoteResponse,
   type WinView,
 } from '../../shared/api';
-import { addComment, getComments } from '../core/comments';
-import { setEntryState } from '../core/intake';
+import { withdraw } from '../core/projects';
+import { commentUrl, postUrl } from '../core/reddit';
 import { loadSettings, type Settings } from '../core/settings';
 import * as store from '../core/store';
 import type { Entry, Round } from '../core/store';
@@ -60,7 +57,7 @@ async function requireVoter(userId: string, config: Settings): Promise<void> {
   if (user.linkKarma + user.commentKarma < config.minKarma) {
     throw new UserError(`You need at least ${config.minKarma} karma to vote here.`);
   }
-  await store.cacheFlag(flag, '1', 24 * 60);
+  await store.setFlag(flag, '1', 24 * 60);
 }
 
 async function getWinViews(userId: string): Promise<WinView[]> {
@@ -102,34 +99,36 @@ api.get('/init', async (c) => {
         id: entry.id,
         title: entry.title,
         author: entry.author,
-        body: entry.body,
+        avatar: entry.avatar,
         link: entry.link,
+        summary: entry.summary,
+        body: entry.body,
         addedAt: entry.addedAt,
         votes: countsVisible ? (votes.get(entry.id) ?? 0) : null,
         comments: entry.comments,
+        url: commentUrl(round.threadId ?? '', entry.id),
         voted: mine.has(entry.id),
         mine: userId !== undefined && entry.authorId === userId,
         rank: entry.rank,
-        winnerPostId: entry.winnerPostId,
+        winnerPostUrl: entry.winnerPostId && postUrl(entry.winnerPostId),
       }));
   }
 
   return c.json<InitResponse>({
-    name: config.name,
     subreddit: context.subredditName,
     username: context.username ?? null,
     round: round
       ? {
-          id: round.id,
-          status: isOpen(round) ? 'open' : 'closed',
+          open: isOpen(round),
           endsAt: round.endsAt,
           winnerCount: config.winnerCount,
           minVotes: config.minVotes,
+          threadUrl: round.threadId && postUrl(round.threadId),
         }
       : null,
     entries,
     wins: userId ? await getWinViews(userId) : [],
-    currentPostId: current && current.postId !== postId ? current.postId : null,
+    currentUrl: current?.postId && current.postId !== postId ? postUrl(current.postId) : null,
     winnersPublishedByApp: config.winnerMode === 'auto',
   });
 });
@@ -139,7 +138,7 @@ api.post('/entries/:id/vote', async (c) => {
   const { entry, round } = await requireEntry(c);
   const { on } = await c.req.json<VoteRequest>();
   if (typeof on !== 'boolean') throw new UserError('Please try again.');
-  if (!isOpen(round)) throw new UserError('Voting for this round is over.');
+  if (!isOpen(round)) throw new UserError('Voting for this week is over.');
   if (entry.authorId === userId) throw new UserError("You can't vote for your own project.");
   const config = await loadSettings();
   if (on) await requireVoter(userId, config);
@@ -149,27 +148,12 @@ api.post('/entries/:id/vote', async (c) => {
   return c.json<VoteResponse>({ voted: on, votes });
 });
 
-api.get('/entries/:id/comments', async (c) => {
-  const { entry } = await requireEntry(c);
-  return c.json<CommentsResponse>({
-    comments: await getComments(entry),
-    canComment: context.userId !== undefined && entry.commentId !== null,
-  });
-});
-
-api.post('/entries/:id/comments', async (c) => {
-  requireUser();
-  const { entry, round } = await requireEntry(c);
-  const { text, parentId } = await c.req.json<AddCommentRequest>();
-  return c.json<AddCommentResponse>({ comment: await addComment(entry, round, text, parentId) });
-});
-
 api.post('/entries/:id/withdraw', async (c) => {
   const userId = requireUser();
   const { entry, round } = await requireEntry(c);
   if (entry.authorId !== userId) throw new UserError('This is not your project.');
-  if (!isOpen(round)) throw new UserError('This round is already over.');
-  await setEntryState(entry, 'withdrawn');
+  if (!isOpen(round)) throw new UserError('This week is already over.');
+  await withdraw(entry);
   return c.json({ ok: true });
 });
 
@@ -194,5 +178,5 @@ api.post('/entries/:id/publish', async (c) => {
     throw new UserError(`Keep the link to your project in the text: ${entry.link}`);
   }
   const postId = await publishWinner(entry, round, await loadSettings(), { title, body, runAs: 'USER' });
-  return c.json<PublishResponse>({ postId });
+  return c.json<PublishResponse>({ url: postUrl(postId) });
 });

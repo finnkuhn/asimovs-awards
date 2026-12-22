@@ -1,4 +1,4 @@
-// The full view: every project, its discussion, and the form winners use to publish their post.
+// The full view: every project, and the form winners use to create their post.
 import './styles.css';
 import { navigateTo, showToast } from '@devvit/web/client';
 import { StrictMode, useEffect, useMemo, useState } from 'react';
@@ -11,18 +11,18 @@ import {
   type PublishResponse,
   type WinView,
 } from '../shared/api';
-import { Discussion } from './Discussion';
 import { Markdown } from './Markdown';
-import { byRank, hostOf, loadShowcase, plural, post, postUrl, report, shuffled, timeLeft } from './server';
-import { VoteBox } from './VoteBox';
+import { byRank, hostOf, loadShowcase, plural, post, report, shuffled, timeLeft } from './server';
+import { Byline, Icon, Pill, Vote } from './ui';
 
-type Sort = 'shuffled' | 'new' | 'top';
+type Sort = 'random' | 'new' | 'top';
 type View = { page: 'list' } | { page: 'entry'; id: string } | { page: 'publish'; win: WinView };
 
 function App() {
   const [data, setData] = useState<InitResponse | null>(null);
   const [failed, setFailed] = useState(false);
   const [view, setView] = useState<View>({ page: 'list' });
+  const [sort, setSort] = useState<Sort | null>(null);
   const [listScroll, setListScroll] = useState(0);
 
   useEffect(() => {
@@ -39,13 +39,12 @@ function App() {
   const change = (id: string, changes: Partial<EntryView>) =>
     setData((d) => d && { ...d, entries: d.entries.map((e) => (e.id === id ? { ...e, ...changes } : e)) });
   const show = (next: View) => {
-    if (view.page === 'list') setListScroll(window.scrollY);
+    setListScroll(window.scrollY);
     setView(next);
   };
   const back = () => setView({ page: 'list' });
 
   if (view.page === 'publish') return <Publish data={data} win={view.win} onBack={back} />;
-
   const entry = view.page === 'entry' ? data.entries.find((e) => e.id === view.id) : undefined;
   if (entry) {
     return (
@@ -54,10 +53,10 @@ function App() {
         entry={entry}
         onBack={back}
         onChange={(changes) => change(entry.id, changes)}
-        onWithdrawn={() => {
+        onRemoved={() => {
           setData({ ...data, entries: data.entries.filter((e) => e.id !== entry.id) });
           back();
-          showToast('Your project is no longer in the showcase.');
+          showToast('Your project was removed from the showcase.');
         }}
       />
     );
@@ -65,6 +64,8 @@ function App() {
   return (
     <List
       data={data}
+      sort={sort ?? (data.round?.open ? 'random' : 'top')}
+      onSort={setSort}
       onOpen={(id) => show({ page: 'entry', id })}
       onPublish={(win) => show({ page: 'publish', win })}
       onChange={change}
@@ -72,23 +73,41 @@ function App() {
   );
 }
 
+const Actions = ({ data, entry, onChange }: {
+  data: InitResponse;
+  entry: EntryView;
+  onChange: (changes: Partial<EntryView>) => void;
+}) => (
+  <div className="pills">
+    <Vote entry={entry} open={data.round?.open ?? false} loggedIn={data.username !== null} onChange={onChange} />
+    <Pill icon="comment" href={entry.url} label={`${plural(entry.comments, 'comment')} in the megathread`}>
+      {entry.comments}
+    </Pill>
+    {entry.link && (
+      <Pill icon="link" href={entry.link} label={`Open ${hostOf(entry.link)}`}>
+        {hostOf(entry.link)}
+      </Pill>
+    )}
+  </div>
+);
+
 function List(props: {
   data: InitResponse;
+  sort: Sort;
+  onSort: (sort: Sort) => void;
   onOpen: (id: string) => void;
   onPublish: (win: WinView) => void;
   onChange: (id: string, changes: Partial<EntryView>) => void;
 }) {
-  const { data } = props;
+  const { data, sort } = props;
   const { round, entries } = data;
-  const open = round?.status === 'open';
-  const votesVisible = entries.some((e) => e.votes !== null);
-  const [sort, setSort] = useState<Sort>(open ? 'shuffled' : 'top');
+  const open = round?.open ?? false;
 
   // Voting changes the counts, but shouldn't make projects jump around under the cursor
   const order = useMemo(() => {
     const sorted =
-      sort === 'shuffled'
-        ? shuffled(entries, `${data.username}${round?.id}`)
+      sort === 'random'
+        ? shuffled(entries, `${data.username}${round?.endsAt}`)
         : [...entries].sort((a, b) =>
             sort === 'new' ? b.addedAt - a.addedAt : (b.votes ?? 0) - (a.votes ?? 0) || b.addedAt - a.addedAt
           );
@@ -98,54 +117,48 @@ function List(props: {
 
   const winners = byRank(entries);
   const byId = new Map(entries.map((e) => [e.id, e]));
-  const listed = order.map((id) => byId.get(id)).filter((e): e is EntryView => e !== undefined && e.rank === null);
+  const others = order.map((id) => byId.get(id)).filter((e): e is EntryView => e !== undefined && e.rank === null);
   const sorts: [Sort, string][] = [
-    ['shuffled', 'Shuffled'],
-    ['new', 'Newest'],
-    ...(votesVisible ? ([['top', 'Most votes']] as [Sort, string][]) : []),
+    ['random', 'Random'],
+    ['new', 'New'],
+    ...(entries.some((e) => e.votes !== null) ? ([['top', 'Top']] as [Sort, string][]) : []),
   ];
 
   const row = (entry: EntryView) => (
-    <li key={entry.id} className={`entry ${entry.rank ? 'winner' : ''}`}>
-      <VoteBox
-        entry={entry}
-        open={open}
-        loggedIn={data.username !== null}
-        onChange={(changes) => props.onChange(entry.id, changes)}
-      />
-      <button type="button" className="entry-main" onClick={() => props.onOpen(entry.id)}>
-        <span className="entry-title">
-          {entry.rank && <span className="place">{entry.rank}</span>}
-          {entry.title}
-        </span>
-        <span className="meta">
-          <span>u/{entry.author}</span>
-          {entry.link && <span className="host">{hostOf(entry.link)}</span>}
-          <span>{plural(entry.comments, 'comment')}</span>
-        </span>
+    <li key={entry.id} className="entry">
+      <button type="button" className="entry-open" onClick={() => props.onOpen(entry.id)}>
+        <Byline entry={entry} />
+        <span className="title">{entry.title}</span>
+        {entry.summary && <span className="summary">{entry.summary}</span>}
       </button>
+      <Actions data={data} entry={entry} onChange={(changes) => props.onChange(entry.id, changes)} />
     </li>
   );
 
   return (
     <main className="page">
-      <header className="page-head">
-        <h1>{data.name}</h1>
-        <p className="lead">
-          {!round
-            ? 'The projects of this round are no longer stored.'
-            : open
-              ? `Tick every project you like. The top ${round.winnerCount} with at least ${plural(round.minVotes, 'vote')} ${data.winnersPublishedByApp ? 'get their own post' : 'can publish their own post'} in r/${data.subreddit}.`
-              : 'Voting for this round is over.'}
-        </p>
-        {round && open && <p className="deadline">Voting ends in {timeLeft(round.endsAt)}</p>}
-        {!open && data.currentPostId && (
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => navigateTo(postUrl(data.subreddit, data.currentPostId!))}
-          >
-            Go to the current round
+      <header className="head">
+        <div>
+          <h1>{open && round ? `Voting ends in ${timeLeft(round.endsAt)}` : 'Voting is over'}</h1>
+          <p className="weak">
+            {!round
+              ? 'The projects of this week are no longer stored.'
+              : open
+                ? `Vote for every project you like. The top ${round.winnerCount} with at least ${plural(round.minVotes, 'vote')} ${data.winnersPublishedByApp ? 'get' : 'can create'} their own post.`
+                : winners.length
+                  ? 'These projects got the most votes.'
+                  : 'No project got enough votes to win.'}
+          </p>
+        </div>
+        {open && round?.threadUrl && (
+          <button type="button" className="button" onClick={() => navigateTo(round.threadUrl!)}>
+            <Icon name="plus" />
+            Add project
+          </button>
+        )}
+        {!open && data.currentUrl && (
+          <button type="button" className="button" onClick={() => navigateTo(data.currentUrl!)}>
+            See this week's projects
           </button>
         )}
       </header>
@@ -155,70 +168,57 @@ function List(props: {
           <div>
             <h2>Your project came #{win.rank}</h2>
             <p>
-              You can give “{win.title}” its own post. The offer ends in {timeLeft(win.claimUntil)}.
+              You can create a post for “{win.title}”. The offer ends in {timeLeft(win.claimUntil)}.
             </p>
           </div>
-          <button type="button" className="primary" onClick={() => props.onPublish(win)}>
-            Publish my post
+          <button type="button" className="button primary" onClick={() => props.onPublish(win)}>
+            Create post
           </button>
         </section>
       ))}
 
-      {winners.length > 0 && (
+      {winners.length > 0 && <ol className="entries">{winners.map(row)}</ol>}
+
+      {others.length > 0 && (
         <section>
-          <h2>Winners</h2>
-          <ol className="entries">{winners.map(row)}</ol>
+          {winners.length > 0 && <h2 className="section-title">More projects</h2>}
+          <div className="tabs" role="group" aria-label="Sort by">
+            {sorts.map(([value, label]) => (
+              <button type="button" key={value} aria-pressed={sort === value} onClick={() => props.onSort(value)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <ol className="entries">{others.map(row)}</ol>
         </section>
       )}
-
-      {listed.length > 0 ? (
-        <section>
-          <div className="list-head">
-            <h2>{winners.length ? 'Other projects' : plural(listed.length, 'project')}</h2>
-            <div className="sorts" role="group" aria-label="Order">
-              {sorts.map(([value, label]) => (
-                <button type="button" key={value} aria-pressed={sort === value} onClick={() => setSort(value)}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <ol className="entries">{listed.map(row)}</ol>
-        </section>
-      ) : (
-        open && (
-          <p className="empty">
-            No projects yet. When a new project is posted in r/{data.subreddit}, it shows up here for everyone to vote on.
-          </p>
-        )
+      {entries.length === 0 && open && (
+        <p className="empty">No projects yet. Post yours in the megathread to be the first.</p>
       )}
     </main>
   );
 }
 
-function Back({ onBack }: { onBack: () => void }) {
-  return (
-    <button type="button" className="quiet back" onClick={onBack}>
-      <span aria-hidden="true">←</span> All projects
-    </button>
-  );
-}
+const Back = ({ onBack }: { onBack: () => void }) => (
+  <button type="button" className="icon-button" aria-label="Back to all projects" onClick={onBack}>
+    <Icon name="back" />
+  </button>
+);
 
 function Entry(props: {
   data: InitResponse;
   entry: EntryView;
   onBack: () => void;
   onChange: (changes: Partial<EntryView>) => void;
-  onWithdrawn: () => void;
+  onRemoved: () => void;
 }) {
   const { data, entry } = props;
-  const open = data.round?.status === 'open';
   const [asking, setAsking] = useState(false);
 
-  const withdraw = async () => {
+  const remove = async () => {
     try {
       await post(`/api/entries/${entry.id}/withdraw`);
-      props.onWithdrawn();
+      props.onRemoved();
     } catch (error) {
       report(error);
     }
@@ -226,60 +226,44 @@ function Entry(props: {
 
   return (
     <main className="page">
-      <Back onBack={props.onBack} />
       <article>
         <div className="entry-head">
-          <VoteBox entry={entry} open={open} loggedIn={data.username !== null} onChange={props.onChange} />
-          <div>
-            <h1>{entry.title}</h1>
-            <p className="meta">
-              {entry.rank && <span className="place">{entry.rank}</span>}
-              <span>u/{entry.author}</span>
-            </p>
-          </div>
+          <Back onBack={props.onBack} />
+          <Byline entry={entry} />
         </div>
-        <div className="actions">
-          {entry.link && (
-            <button type="button" className="secondary link-button" onClick={() => navigateTo(entry.link!)}>
-              <span>{hostOf(entry.link)}</span> <span aria-hidden="true">↗</span>
-            </button>
-          )}
-          {entry.winnerPostId && (
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => navigateTo(postUrl(data.subreddit, entry.winnerPostId!))}
-            >
-              Open the winner's post
-            </button>
-          )}
-        </div>
-        {entry.body ? <Markdown text={entry.body} /> : <p className="muted">The author only shared a link.</p>}
-        {entry.mine && open && (
-          <div className="withdraw">
-            {asking ? (
-              <>
-                <span>Take your project out of this round? Its votes won't count anymore.</span>
-                <button type="button" className="secondary danger" onClick={() => void withdraw()}>
-                  Withdraw
-                </button>
-                <button type="button" className="quiet" onClick={() => setAsking(false)}>
-                  Keep it
-                </button>
-              </>
-            ) : (
-              <button type="button" className="quiet" onClick={() => setAsking(true)}>
-                Withdraw my project
-              </button>
-            )}
-          </div>
-        )}
+        <h1>{entry.title}</h1>
+        {entry.body && <Markdown text={entry.body} />}
+        <Actions data={data} entry={entry} onChange={props.onChange} />
       </article>
-      <Discussion
-        entryId={entry.id}
-        username={data.username}
-        onCount={(comments) => props.onChange({ comments })}
-      />
+      <div className="buttons">
+        <button type="button" className="button" onClick={() => navigateTo(entry.url)}>
+          <Icon name="comment" />
+          Join the conversation
+        </button>
+        {entry.winnerPostUrl && (
+          <button type="button" className="button" onClick={() => navigateTo(entry.winnerPostUrl!)}>
+            Open the winner's post
+          </button>
+        )}
+        {entry.mine && data.round?.open && !asking && (
+          <button type="button" className="button plain" onClick={() => setAsking(true)}>
+            Remove from showcase
+          </button>
+        )}
+      </div>
+      {asking && (
+        <section className="win">
+          <p>Remove your project from this week's showcase? Its votes are lost.</p>
+          <div className="buttons">
+            <button type="button" className="button danger" onClick={() => void remove()}>
+              Remove
+            </button>
+            <button type="button" className="button" onClick={() => setAsking(false)}>
+              Cancel
+            </button>
+          </div>
+        </section>
+      )}
     </main>
   );
 }
@@ -288,16 +272,16 @@ function Publish({ data, win, onBack }: { data: InitResponse; win: WinView; onBa
   const [title, setTitle] = useState(win.title);
   const [body, setBody] = useState(win.body);
   const [busy, setBusy] = useState(false);
-  const [published, setPublished] = useState<string | null>(null);
+  const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const submit = async () => {
     setBusy(true);
     setError(null);
     try {
-      const { postId } = await post<PublishResponse>(`/api/entries/${win.entryId}/publish`, { title, body });
-      setPublished(postId);
-      navigateTo(postUrl(data.subreddit, postId));
+      const created = await post<PublishResponse>(`/api/entries/${win.entryId}/publish`, { title, body });
+      setUrl(created.url);
+      navigateTo(created.url);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
     } finally {
@@ -305,25 +289,28 @@ function Publish({ data, win, onBack }: { data: InitResponse; win: WinView; onBa
     }
   };
 
-  if (published) {
+  if (url) {
     return (
       <main className="page">
         <h1>Your post is live</h1>
-        <p>It's now in r/{data.subreddit} for everyone to see.</p>
-        <button type="button" className="primary" onClick={() => navigateTo(postUrl(data.subreddit, published))}>
-          Open my post
-        </button>
+        <p>Everyone in r/{data.subreddit} can see it now.</p>
+        <div className="buttons">
+          <button type="button" className="button primary" onClick={() => navigateTo(url)}>
+            Open post
+          </button>
+        </div>
       </main>
     );
   }
 
   return (
     <main className="page">
-      <Back onBack={onBack} />
-      <h1>Publish your post</h1>
-      <p className="lead">
-        Your project came #{win.rank}. Edit the text if you like. It will be posted in r/{data.subreddit} from your
-        account, u/{data.username}.
+      <div className="entry-head">
+        <Back onBack={onBack} />
+        <h1>Create post</h1>
+      </div>
+      <p className="weak">
+        Edit the text if you like. It will be posted in r/{data.subreddit} from your account, u/{data.username}.
       </p>
       <form
         className="publish"
@@ -337,13 +324,16 @@ function Publish({ data, win, onBack }: { data: InitResponse; win: WinView; onBa
           <input value={title} maxLength={MAX_TITLE_LENGTH} required onChange={(e) => setTitle(e.target.value)} />
         </label>
         <label>
-          Text (Markdown)
+          Body text (Markdown)
           <textarea rows={14} value={body} maxLength={MAX_BODY_LENGTH} required onChange={(e) => setBody(e.target.value)} />
         </label>
-        {win.link && <p className="muted">Keep the link to your project in the text: {win.link}</p>}
-        {error && <p className="error" role="alert">{error}</p>}
-        <button type="submit" className="primary" disabled={busy || !title.trim() || !body.trim()}>
-          {busy ? 'Publishing…' : `Publish as u/${data.username}`}
+        {error ? (
+          <p className="error" role="alert">{error}</p>
+        ) : (
+          win.link && <p className="weak">Keep the link to your project in the text: {win.link}</p>
+        )}
+        <button type="submit" className="button primary" disabled={busy || !title.trim() || !body.trim()}>
+          {busy ? 'Posting…' : 'Post'}
         </button>
       </form>
     </main>
