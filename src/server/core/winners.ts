@@ -28,7 +28,7 @@ export async function publishWinner(
 ): Promise<T3> {
   const postId = await store.withLock(`publish:${entry.id}`, 60, async () => {
     const fresh = await store.getEntry(entry.id);
-    if (!fresh || fresh.state !== 'active') throw new UserError('This project is no longer in the showcase.');
+    if (!fresh || fresh.state !== 'active') throw new UserError('This project is no longer in the megathread.');
     if (fresh.winnerPostId) return fresh.winnerPostId;
 
     const created = await reddit.submitPost({
@@ -44,9 +44,9 @@ export async function publishWinner(
 
     await setFlair(created.id, config.winnerFlair);
     await attempt('approve winner post', () => created.approve());
-    const showcase = round.postId ? `[weekly showcase](${postUrl(round.postId)})` : 'weekly showcase';
+    const thread = round.postId ? `[weekly megathread](${postUrl(round.postId)})` : 'weekly megathread';
     await attempt('comment on winner post', () =>
-      say(created.id, `The community voted this project #${entry.rank} in the ${showcase}.`, { pin: true, lock: true })
+      say(created.id, `The community voted this project #${entry.rank} in the ${thread}.`, { pin: true, lock: true })
     );
     return created.id;
   });
@@ -59,7 +59,7 @@ export async function rewardWinner(entry: Entry, round: Round, config: Settings)
   if (entry.claim === 'published' || entry.winnerPostId) return;
 
   if (config.winnerMode === 'auto') {
-    const credit = `*Posted for u/${entry.author}, whose project was voted #${entry.rank} in this week's showcase.*`;
+    const credit = `*Posted for u/${entry.author}, whose project was voted #${entry.rank} in this week's megathread.*`;
     try {
       await publishWinner(entry, round, config, {
         title: entry.title,

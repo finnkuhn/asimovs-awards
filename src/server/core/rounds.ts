@@ -1,15 +1,15 @@
-// The weekly cycle. Each round has two posts: the megathread, where projects are posted and discussed, and the
-// showcase with the app, where people add projects and vote. Every step can be repeated, so whatever gets interrupted is finished
-// by the next tick.
+// The weekly cycle. Each round is one post, the megathread: the app at the top, where people add projects and vote,
+// and one comment per project below, where people discuss it. Every step can be repeated, so whatever gets
+// interrupted is finished by the next tick.
 import { context, reddit, type Post } from '@devvit/web/server';
 import { HOW_TO_COMMENT, HOW_TO_FORM, HOW_TO_POST } from './defaults';
-import { cleanUpFirstVersion } from './legacy';
+import { retireTwoPostRound } from './legacy';
 import { addWaitingReplies, syncThread } from './projects';
 import { findFlairId, findPost, postUrl, say } from './reddit';
 import { attempt } from './retry';
 import { fill, loadSettings, type Settings } from './settings';
 import * as store from './store';
-import type { Round, T3 } from './store';
+import type { Round } from './store';
 import { renderTemplate } from './template';
 import { DAYS, escapeMarkdown, formatDate, nextWeekly, rankEntries } from './text';
 import { rewardWinner } from './winners';
@@ -23,68 +23,56 @@ const placeholders = (round: Round, config: Settings) => ({
   day: DAYS[config.day]!,
   count: config.winnerCount,
   subreddit: context.subredditName,
-  showcase: round.postId ? postUrl(round.postId) : '',
   template: renderTemplate(config.fields),
 });
 
-function threadText(round: Round, config: Settings): string {
+function introText(round: Round, config: Settings): string {
   const values = placeholders(round, config);
   const howto = !config.fromComments ? HOW_TO_POST : config.onlyForm ? HOW_TO_FORM : HOW_TO_COMMENT;
-  return fill(config.threadBody, { ...values, howto: fill(howto, values) });
+  return fill(config.threadText, { ...values, howto: fill(howto, values) }).slice(0, 10_000);
 }
 
-/** Changes to the settings, or a new showcase, also show up in this week's megathread */
-async function updateThreadText(round: Round, config: Settings): Promise<void> {
-  const text = threadText(round, config);
-  if (!round.threadId || text === (await store.getThreadText(round.id))) return;
-  const post = await findPost(round.threadId);
-  if (post && (await attempt('update megathread text', () => post.edit({ text })))) await store.setThreadText(round.id, text);
+/** The pinned comment that explains the megathread. It follows changes to the settings. */
+async function updateIntro(round: Round, config: Settings): Promise<void> {
+  if (!round.postId) return;
+  const postId = round.postId;
+  const text = introText(round, config);
+  const intro = await store.getIntro(round.id);
+  if (intro?.text === text) return;
+  await attempt('update pinned comment', async () => {
+    if (intro) await (await reddit.getCommentById(intro.id)).edit({ text });
+    const id = intro?.id ?? (await say(postId, text, { pin: true, lock: true })).id;
+    await store.setIntro(round.id, { id, text });
+  });
 }
 
 async function finishPost(post: Post, config: Settings): Promise<void> {
   await store.markOwnPost(post.id);
   await attempt('approve post', () => post.approve());
-  if (config.pinPosts) await attempt('pin post', () => post.sticky());
+  if (config.pinThread) await attempt('pin post', () => post.sticky());
 }
 
-/** Create whichever of the round's two posts is missing */
 async function openRound(round: Round, config: Settings): Promise<Round> {
   await store.saveRound(round);
   await store.setCurrentRoundId(round.id);
-  const flair = async (name: string) => {
-    const flairId = await findFlairId(name);
-    return flairId ? { flairId } : {};
-  };
-
   if (!round.postId) {
+    const flairId = await findFlairId(config.threadFlair);
     const post = await reddit.submitCustomPost({
       subredditName: context.subredditName,
-      title: fill(config.showcaseTitle, placeholders(round, config)).slice(0, 300),
+      title: fill(config.threadTitle, placeholders(round, config)).slice(0, 300),
       entry: 'default',
       postData: { round: round.id },
       textFallback: {
-        text: `All new projects of this week. Vote for the ones you like best, and the top ${config.winnerCount} get their own post. Open this post in the Reddit app or on reddit.com to vote.`,
+        text: `All new projects of this week. Open this post in the Reddit app or on reddit.com to add yours and to vote. The top ${config.winnerCount} get their own post.`,
       },
-      ...(await flair(config.showcaseFlair)),
+      ...(flairId ? { flairId } : {}),
     });
     round.postId = post.id;
     await store.saveRound(round);
     await finishPost(post, config);
+    await attempt('sort comments', () => post.setSuggestedCommentSort('NEW'));
   }
-  if (!round.threadId) {
-    const post = await reddit.submitPost({
-      subredditName: context.subredditName,
-      title: fill(config.threadTitle, placeholders(round, config)).slice(0, 300),
-      text: threadText(round, config),
-      sendreplies: false,
-      ...(await flair(config.threadFlair)),
-    });
-    round.threadId = post.id;
-    await store.saveRound(round);
-    await finishPost(post, config);
-    await store.setThreadText(round.id, threadText(round, config));
-    await attempt('sort megathread', () => post.setSuggestedCommentSort('NEW'));
-  }
+  await updateIntro(round, config);
   round.status = 'open';
   await store.saveRound(round);
   console.log(`[ROUND ${round.id}] Open until ${new Date(round.endsAt).toISOString()}`);
@@ -94,7 +82,7 @@ async function openRound(round: Round, config: Settings): Promise<Round> {
 function newRound(id: number, config: Settings): Round {
   const now = Date.now();
   const endsAt = nextWeekly(now, config.day, config.hour, config.timeZone);
-  return { id, status: 'opening', postId: null, threadId: null, startedAt: now, endsAt };
+  return { id, status: 'opening', postId: null, startedAt: now, endsAt };
 }
 
 // --- Closing ---------------------------------------------------------------------------------------
@@ -120,10 +108,8 @@ async function closeRound(round: Round, config: Settings): Promise<void> {
     winners.push(entry);
   }
   for (const winner of winners) await rewardWinner(winner, round, config);
-  for (const id of [round.postId, round.threadId]) {
-    const post = id ? await findPost(id) : null;
-    if (post?.stickied) await attempt('unpin post', () => post.unsticky());
-  }
+  const post = round.postId ? await findPost(round.postId) : null;
+  if (post?.stickied) await attempt('unpin post', () => post.unsticky());
   round.status = 'closed';
   await store.saveRound(round);
   await store.expireRound(round.id);
@@ -132,8 +118,8 @@ async function closeRound(round: Round, config: Settings): Promise<void> {
 
 /** Announce the results in the old megathread, together with a link to the new one */
 async function announce(round: Round, config: Settings, next?: Round): Promise<void> {
-  if (!round.threadId || !(await store.once(`results:${round.id}`))) return;
-  const threadId = round.threadId;
+  if (!round.postId || !(await store.once(`results:${round.id}`))) return;
+  const postId = round.postId;
   const winners = (await store.getEntries(round.id))
     .filter((e) => e.rank !== null && e.state === 'active')
     .sort((a, b) => a.rank! - b.rank!);
@@ -145,9 +131,9 @@ async function announce(round: Round, config: Settings, next?: Round): Promise<v
   const text = [
     list.length ? "**This week's winners:**" : '**This week is over.**',
     ...(list.length ? [list.join('\n')] : [`No project reached the ${config.minVotes} votes needed to win.`]),
-    ...(next?.threadId ? [`Have a new project? Post it in the [current megathread](${postUrl(next.threadId)}).`] : []),
+    ...(next?.postId ? [`Have a new project? Add it to the [current megathread](${postUrl(next.postId)}).`] : []),
   ].join('\n\n');
-  await attempt('announce results', () => say(threadId, text, { pin: true, lock: true }));
+  await attempt('announce results', () => say(postId, text, { pin: true, lock: true }));
 }
 
 // --- Keeping things in order -----------------------------------------------------------------------
@@ -172,28 +158,15 @@ export async function protectPost(post: Post, config: Settings): Promise<void> {
   console.log(`[PROTECT] Approved ${post.id} again (removed by ${by || post.removedByCategory})`);
 }
 
-/**
- * A moderator removed or deleted one of the round's posts. Without its megathread the round can't go on, so a new
- * one starts. A missing showcase is just made again, with all projects and votes.
- */
-async function replaceMissingPosts(round: Round, config: Settings): Promise<Round | undefined> {
-  const missing = async (id: T3 | null) => {
-    const post = id ? await findPost(id) : null;
-    if (post) await protectPost(post, config);
-    return post === null || (post !== undefined && post.removed);
-  };
-  const [thread, showcase] = [await missing(round.threadId), await missing(round.postId)];
-  if (!thread && !showcase) return undefined;
+/** Without its post a round can't go on, so if a moderator removes or deletes it, a new round starts */
+async function replaceMissingPost(round: Round, config: Settings): Promise<Round | undefined> {
+  const post = round.postId ? await findPost(round.postId) : null;
+  if (post) await protectPost(post, config);
+  if (post === undefined || (post && !post.removed)) return undefined;
   if ((await store.countUp('replace', 24)) > 3) {
-    console.warn('[ROUND] The posts keep getting removed. Turn off "Active" in the settings to stop the app.');
+    console.warn('[ROUND] The megathread keeps getting removed. Turn off "Active" in the settings to stop the app.');
     return undefined;
   }
-  if (!thread) {
-    round.postId = null;
-    return openRound(round, config);
-  }
-  const old = round.postId ? await findPost(round.postId) : null;
-  if (old) await attempt('delete showcase', () => old.delete());
   round.status = 'closed';
   await store.saveRound(round);
   await store.once(`results:${round.id}`); // nothing to announce
@@ -204,7 +177,7 @@ async function replaceMissingPosts(round: Round, config: Settings): Promise<Roun
 /** Runs every minute, and right after installing or updating. `full` also reads the whole megathread. */
 export async function tick(full: boolean): Promise<void> {
   await store.withLock('rounds', LOCK_SECONDS, async () => {
-    await attempt('clean up', cleanUpFirstVersion);
+    await attempt('retire old posts', retireTwoPostRound);
     const config = await loadSettings();
     let round = await store.getCurrentRound();
 
@@ -227,8 +200,8 @@ export async function tick(full: boolean): Promise<void> {
     }
     if (round.status !== 'open') return;
     if (full) {
-      round = (await replaceMissingPosts(round, config)) ?? round;
-      await updateThreadText(round, config);
+      round = (await replaceMissingPost(round, config)) ?? round;
+      await updateIntro(round, config);
       await attempt('read megathread', () => syncThread(round!, config));
     }
     await addWaitingReplies(config);

@@ -9,7 +9,7 @@ import { Icon, Vote } from './ui';
 function Preview() {
   const { data, change, failed } = useShowcase();
 
-  if (failed) return <p className="message">The showcase couldn't load. Refresh the page to try again.</p>;
+  if (failed) return <p className="message">The projects couldn't load. Refresh the page to try again.</p>;
   if (!data) return <p className="message" role="status">Loading projects…</p>;
 
   const { round, entries, wins } = data;
@@ -53,7 +53,7 @@ function Preview() {
         {win && <p className="win-note">Your project came #{win.rank}. You can now create your own post.</p>}
         <div className="buttons">
           <button type="button" className="button primary" onClick={(e) => requestExpandedMode(e.nativeEvent, 'showcase')}>
-            {win ? 'Create post' : entries.length > 0 ? `View ${plural(entries.length, 'project')}` : 'Open showcase'}
+            {win ? 'Create post' : entries.length > 0 ? `View ${plural(entries.length, 'project')}` : 'Open'}
           </button>
           {open && data.fields.length > 0 && !win && (
             <button type="button" className="button" onClick={(e) => requestExpandedMode(e.nativeEvent, 'add')}>

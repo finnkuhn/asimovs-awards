@@ -27,10 +27,8 @@ export type RoundStatus = 'opening' | 'open' | 'closing' | 'closed';
 export type Round = {
   id: number;
   status: RoundStatus;
-  /** The post with the app */
+  /** The megathread: the post with the app, and the projects as its comments */
   postId: T3 | null;
-  /** The megathread */
-  threadId: T3 | null;
   startedAt: number;
   endsAt: number;
 };
@@ -119,7 +117,6 @@ export async function getRound(id: number): Promise<Round | undefined> {
     id,
     status: h.status as RoundStatus,
     postId: (h.postId as T3) || null,
-    threadId: (h.threadId as T3) || null,
     startedAt: Number(h.startedAt),
     endsAt: Number(h.endsAt),
   };
@@ -133,21 +130,26 @@ export async function saveRound(round: Round): Promise<void> {
   await redis.hSet(roundKey(round.id), {
     status: round.status,
     postId: round.postId ?? '',
-    threadId: round.threadId ?? '',
     startedAt: String(round.startedAt),
     endsAt: String(round.endsAt),
   });
-  if (round.threadId) await redis.set(threadKey(round.threadId), String(round.id), { expiration: inDays(70) });
+  if (round.postId) await redis.set(threadKey(round.postId), String(round.id), { expiration: inDays(70) });
 }
 
-export async function getRoundByThread(postId: string): Promise<Round | undefined> {
+export async function getRoundByPost(postId: string): Promise<Round | undefined> {
   return getRound(Number((await redis.get(threadKey(postId))) ?? 0));
 }
 
-export const getThreadText = (round: number) => redis.get(`v2:round:${round}:text`);
+/** The app's pinned comment in the megathread */
+export type Intro = { id: T1; text: string };
 
-export async function setThreadText(round: number, text: string): Promise<void> {
-  await redis.set(`v2:round:${round}:text`, text, { expiration: inDays(30) });
+export async function getIntro(round: number): Promise<Intro | undefined> {
+  const json = await redis.get(`v2:round:${round}:intro`);
+  return json ? (JSON.parse(json) as Intro) : undefined;
+}
+
+export async function setIntro(round: number, intro: Intro): Promise<void> {
+  await redis.set(`v2:round:${round}:intro`, JSON.stringify(intro), { expiration: inDays(30) });
 }
 
 /** A closed round's data goes away by itself after ten weeks */

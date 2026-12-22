@@ -32,7 +32,7 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view]);
 
-  if (failed) return <p className="message">The showcase couldn't load. Close it and try again.</p>;
+  if (failed) return <p className="message">The projects couldn't load. Close it and try again.</p>;
   if (!data) return <p className="message" role="status">Loading projects…</p>;
 
   const show = (next: View) => {
@@ -91,7 +91,7 @@ const Actions = ({ data, entry, onChange }: {
 }) => (
   <div className="pills">
     <Vote entry={entry} open={data.round?.open ?? false} loggedIn={data.username !== null} onChange={onChange} />
-    <Pill icon="comment" href={entry.url} label={`${plural(entry.comments, 'comment')} in the megathread`}>
+    <Pill icon="comment" href={entry.url} label={`${plural(entry.comments, 'comment')} about this project`}>
       {entry.comments}
     </Pill>
     {entry.link && (
@@ -265,7 +265,7 @@ function Entry(props: {
       </div>
       {asking && (
         <section className="win">
-          <p>Remove your project from the showcase and its comment from the megathread?</p>
+          <p>Remove your project and its comment?</p>
           <div className="buttons">
             <button type="button" className="button danger" onClick={() => void remove()}>
               Remove
@@ -367,7 +367,7 @@ function Add({ data, onBack, onAdded }: {
         })}
         {error && <p className="error" role="alert">{error}</p>}
         <p className="weak">
-          This posts a comment in this week's megathread{data.username ? ` as u/${data.username}` : ''}. People can
+          This also posts your project as a comment below{data.username ? ` as u/${data.username}` : ''}. People can
           reply to it there and vote for it here.
         </p>
         <button type="submit" className="button primary" disabled={busy || !complete}>

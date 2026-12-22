@@ -1,7 +1,7 @@
 // The subreddit's settings, as declared in devvit.json, cleaned up and with fallbacks. They are read fresh for
 // every event, so a change applies right away.
 import { settings } from '@devvit/web/server';
-import { FIELDS, SHOWCASE_TITLE, THREAD_BODY, THREAD_TITLE, WINNER_MESSAGE } from './defaults';
+import { FIELDS, THREAD_TEXT, THREAD_TITLE, WINNER_MESSAGE } from './defaults';
 import { parseFields, type Field } from './template';
 import { isTimeZone } from './text';
 
@@ -15,7 +15,7 @@ export type Settings = {
   /** Projects are added with the form, other top-level comments in the megathread are removed */
   onlyForm: boolean;
   threadTitle: string;
-  threadBody: string;
+  threadText: string;
   threadFlair: string;
   fields: Field[];
   maxPerAuthor: number;
@@ -23,9 +23,7 @@ export type Settings = {
   postFlairs: string[];
   removalPhrases: string[];
   botAccounts: string[];
-  showcaseTitle: string;
-  showcaseFlair: string;
-  pinPosts: boolean;
+  pinThread: boolean;
   showVotes: boolean;
   minAccountAgeDays: number;
   minKarma: number;
@@ -76,7 +74,7 @@ export function parseSettings(raw: Record<string, unknown>): Settings {
     fromPosts: source !== 'comments',
     onlyForm: bool('onlyForm', true),
     threadTitle: text('threadTitle', THREAD_TITLE),
-    threadBody: text('threadBody', THREAD_BODY),
+    threadText: text('threadText', THREAD_TEXT),
     threadFlair: text('threadFlair', 'New Project Megathread'),
     fields: fields.length ? fields : parseFields(FIELDS),
     maxPerAuthor: num('maxPerAuthor', 3, 1, 50),
@@ -84,9 +82,7 @@ export function parseSettings(raw: Record<string, unknown>): Settings {
     postFlairs: list('postFlairs', /[,\n]/),
     removalPhrases: list('removalPhrases', /\n/, 'New Project Megathread'),
     botAccounts: list('botAccounts', /[,\n]/, 'asimovs-auditor').map((n) => n.replace(/^\/?u\//, '')),
-    showcaseTitle: text('showcaseTitle', SHOWCASE_TITLE),
-    showcaseFlair: text('showcaseFlair'),
-    pinPosts: bool('pinPosts', true),
+    pinThread: bool('pinThread', true),
     showVotes: bool('showVotes', true),
     minAccountAgeDays: num('minAccountAgeDays', 7, 0, 365),
     minKarma: num('minKarma', 0, 0, 10_000),

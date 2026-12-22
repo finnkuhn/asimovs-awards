@@ -28,7 +28,7 @@ triggers.onError((error, c) => {
 const getPost = (id: string) => withRetry('get post', () => reddit.getPostById(id as T3));
 const getComment = (id: string) => withRetry('get comment', () => reddit.getCommentById(id as T1));
 
-/** The first megathread and showcase appear right after installing */
+/** The first megathread appears right after installing */
 for (const path of ['/app-install', '/app-upgrade']) {
   triggers.post(path, async (c) => {
     await tick(true);
@@ -111,7 +111,7 @@ triggers.post('/comment-delete', async (c) => {
   return c.json<TriggerResponse>({ status: 'ok' });
 });
 
-/** Authors who delete the post their project came from don't want it in the showcase either */
+/** Authors who delete the post their project came from don't want it in the megathread either */
 triggers.post('/post-delete', async (c) => {
   const { postId, source } = await c.req.json<OnPostDeleteRequest>();
   const entry = byModerator(source) ? undefined : await store.getEntryBySource(postId);

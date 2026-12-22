@@ -56,15 +56,15 @@
   "menu": {
     "items": [
       {
-        "label": "Showcase: open this week",
-        "description": "Go to the current showcase",
+        "label": "Megathread: open this week",
+        "description": "Go to the current megathread",
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/open"
       },
       {
-        "label": "Showcase: start next week now",
-        "description": "End voting, pick the winners and make new posts",
+        "label": "Megathread: start next week now",
+        "description": "End voting, pick the winners and post a new megathread",
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/end"
@@ -90,7 +90,7 @@
           "active": {
             "type": "boolean",
             "label": "Active",
-            "helpText": "Posts a megathread and a showcase right after installing, and new ones every week. Turn this off to stop after the current week.",
+            "helpText": "Posts a megathread right after installing, and a new one every week. Turn this off to stop after the current week.",
             "defaultValue": true
           },
           "day": {
@@ -141,9 +141,9 @@
             "defaultValue": "Europe/Berlin",
             "validationEndpoint": "/internal/settings/time-zone"
           },
-          "pinPosts": {
+          "pinThread": {
             "type": "boolean",
-            "label": "Pin the current megathread and showcase",
+            "label": "Pin the current megathread",
             "defaultValue": true
           }
         }
@@ -205,7 +205,7 @@
           "botAccounts": {
             "type": "string",
             "label": "Other moderation bots",
-            "helpText": "Usernames, separated by commas. If one of them removes the app's own posts or a winner's post, the app approves it again.",
+            "helpText": "Usernames, separated by commas. If one of them removes the megathread or a winner's post, the app approves it again.",
             "defaultValue": "asimovs-auditor"
           },
           "removalPhrases": {
@@ -232,12 +232,12 @@
             "helpText": "You can use {date}.",
             "defaultValue": "New Project Megathread - Week of {date}"
           },
-          "threadBody": {
+          "threadText": {
             "type": "paragraph",
-            "label": "Text",
-            "helpText": "{howto} explains how to add a project and {showcase} is the link to the showcase. You can also use {template}, {day}, {date}, {count} and {subreddit}. Changes show up in this week's megathread within a few minutes.",
-            "defaultValue": "Welcome to the **New Project Megathread!**\n\nThis weekly thread is the official home for sharing your new projects (younger than three months) with the community.\n\nTo keep the subreddit feed from being overwhelmed (particularly with the rapid influx of AI-generated projects) all new projects can only be posted here.\n\n**How this thread works:**\n\n* **A new thread will be posted every {day}.**\n* **You can post here ANY day of the week.** You do not have to wait until {day} to share your new project.\n* **Standalone new project posts will be removed** and moved to the current week's megathread.\n* **Vote for your favorites in the [showcase]({showcase}).** At the end of the week, the top {count} projects get their own post. Upvotes in this thread don't count.\n\nTo find past New Project Megathreads just use the [search](https://www.reddit.com/r/{subreddit}/search/?q=%22New%20Project%20Megathread%20-%22&type=posts&sort=new).\n\n## Posting a New Project\n\n{howto}\n\nPlease keep our rules on self promotion in mind as well.\n\nCheers,\n\nThe r/{subreddit} mod team",
-            "validationEndpoint": "/internal/settings/thread-body"
+            "label": "Pinned comment",
+            "helpText": "The app fills the post itself, so this text is pinned as the first comment. {howto} explains how to add a project. You can also use {template}, {day}, {date}, {count} and {subreddit}. Changes show up within a few minutes.",
+            "defaultValue": "Welcome to the **New Project Megathread!**\n\nThis weekly thread is the official home for sharing your new projects (younger than three months) with the community.\n\nTo keep the subreddit feed from being overwhelmed (particularly with the rapid influx of AI-generated projects) all new projects can only be posted here.\n\n**How this thread works:**\n\n* **A new thread will be posted every {day}.**\n* **You can post here ANY day of the week.** You do not have to wait until {day} to share your new project.\n* **Standalone new project posts will be removed**, and you'll be asked if you want yours moved here.\n* **Vote for your favorites in the post above.** At the end of the week, the top {count} projects get their own post. Upvotes on the comments don't count.\n\nTo find past New Project Megathreads just use the [search](https://www.reddit.com/r/{subreddit}/search/?q=%22New%20Project%20Megathread%20-%22&type=posts&sort=new).\n\n## Posting a New Project\n\n{howto}\n\nPlease keep our rules on self promotion in mind as well.\n\nCheers,\n\nThe r/{subreddit} mod team",
+            "validationEndpoint": "/internal/settings/thread-text"
           },
           "threadFlair": {
             "type": "string",
@@ -247,22 +247,10 @@
           }
         }
       },
-      "showcase": {
+      "voting": {
         "type": "group",
-        "label": "Showcase and voting",
+        "label": "Voting",
         "fields": {
-          "showcaseTitle": {
-            "type": "string",
-            "label": "Title",
-            "helpText": "You can use {date}.",
-            "defaultValue": "New Project Showcase - Week of {date}"
-          },
-          "showcaseFlair": {
-            "type": "string",
-            "label": "Flair",
-            "helpText": "The name of a post flair. Leave empty for none.",
-            "defaultValue": ""
-          },
           "showVotes": {
             "type": "boolean",
             "label": "Show vote counts during the week",
@@ -324,7 +312,7 @@
             "type": "paragraph",
             "label": "Message to winners",
             "helpText": "You can use {title}, {rank}, {url}, {days} and {subreddit}.",
-            "defaultValue": "Congratulations! Your project **{title}** came #{rank} in this week's showcase on r/{subreddit}.\n\nYou can now give it its own post: [open the showcase]({url}) and choose \"Create post\". You can edit the text first. The offer is open for {days} days."
+            "defaultValue": "Congratulations! Your project **{title}** came #{rank} in this week's megathread on r/{subreddit}.\n\nYou can now give it its own post: [open the megathread]({url}) and choose \"Create post\". You can edit the text first. The offer is open for {days} days."
           }
         }
       }

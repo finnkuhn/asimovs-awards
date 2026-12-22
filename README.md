@@ -1,9 +1,6 @@
 # Asimov's Awards
 
-A Reddit app for subreddits that don't want every new project as its own post, but don't want to bury them in a megathread either. Every week it makes two pinned posts:
-
-- a **showcase**, an app where people add their projects with a form and vote for others;
-- a **megathread**, where every project has its own comment and people discuss them.
+A Reddit app for subreddits that don't want every new project as its own post, but don't want to bury them in an ordinary megathread either. Every week it posts a pinned **megathread that is an app**: people add their projects with a form and vote for others. Every project also gets a comment below, where people discuss it.
 
 At the end of the week, the top 3 get their own post.
 
@@ -11,16 +8,16 @@ It was made for r/selfhosted, as a companion to [Asimov's Auditor](https://githu
 
 ## How it works
 
-Both posts appear right after installing. New ones follow every week at the chosen time, by default Friday at midnight in Berlin. The old ones are unpinned, and the winners are announced in the old megathread.
+The megathread appears right after installing. A new one follows every week at the chosen time, by default Friday at midnight in Berlin. The old one is unpinned, and its winners are announced in a pinned comment. A post with an app has no text of its own, so the rules and explanations are in a pinned comment as well.
 
-**Projects** get into the showcase in two ways. A setting allows either or both.
+**Projects** get in in two ways. A setting allows either or both.
 
-- *The form in the showcase.* It asks the questions from the settings and posts the answers as a comment in the megathread, from the author's account. Other top-level comments in the megathread are removed, with a reply that points to the form. Replies are always allowed, and so are moderators' comments. If a setting allows it, people can also add a project by commenting with the filled-in template.
+- *The form in the app.* It asks the questions from the settings and posts the answers as a comment, from the author's account. Other top-level comments are removed, with a reply that points to the form. Replies are always allowed, and so are moderators' comments. If a setting allows it, people can also add a project by commenting with the filled-in template.
 - *A new post that was removed.* When a moderation bot removes a new project, the app offers the author to move it. Nothing happens unless the author agrees in a reply, which also asks for anything the template needs and the post doesn't say. The app then adds the project to the megathread as a comment that mentions the author. The post stays removed.
 
-**The comment in the megathread decides.** If it's removed or held by a filter, the project isn't shown until a moderator approves it. Editing it updates the project, and deleting it takes the project out. Authors can also remove their project in the showcase, or by replying "remove" to its comment.
+**The comment decides.** If it's removed or held by a filter, the project isn't shown until a moderator approves it. Editing it updates the project, and deleting it takes the project out. Authors can also remove their project in the app, or by replying "remove" to its comment.
 
-**Voting** happens only in the showcase, in the feed or in the full view. Upvotes in the megathread don't count. Everyone sees the projects in a different order, so the first ones don't have an advantage. Authors can't vote for their own project, and a minimum account age and karma can be set.
+**Voting** happens only in the app, in the feed or in the full view. Upvotes on the comments don't count. Everyone sees the projects in a different order, so the first ones don't have an advantage. Authors can't vote for their own project, and a minimum account age and karma can be set.
 
 **Winners** get a private message and can create their post from their own account, after editing it if they like. It must still link to the project people voted for. Alternatively, the app can publish the posts itself.
 
@@ -28,17 +25,17 @@ Both posts appear right after installing. New ones follow every week at the chos
 
 | To do this | Use |
 | --- | --- |
-| Go to this week's showcase | Subreddit menu: "Showcase: open this week" |
-| End the week early | Subreddit menu: "Showcase: start next week now" |
+| Go to this week's megathread | Subreddit menu: "Megathread: open this week" |
+| End the week early | Subreddit menu: "Megathread: start next week now" |
 | Send a post to the megathread | Post menu: "Move to megathread". Removes the post and asks the author. |
-| Take a project out, or bring it back | Remove or approve its comment in the megathread |
+| Take a project out, or bring it back | Remove or approve its comment |
 | Stop the app | Turn off "Active" in its settings |
 
-If the megathread is removed or deleted, a new week starts with new posts. If the showcase is, it's made again with the same projects and votes. This happens at most three times a day.
+If the megathread is removed or deleted, a new week starts with a new one, at most three times a day.
 
 ### Other bots
 
-Moderation bots treat the app's posts and the winners' posts like any new post. If a bot named in the settings, AutoModerator or Reddit's filters remove one of them, the app approves it again and removes the bot's comment. It never overrules a person.
+Moderation bots treat the megathread and the winners' posts like any new post. If a bot named in the settings, AutoModerator or Reddit's filters remove one of them, the app approves it again and removes the bot's comment. It never overrules a person.
 
 This is how it works together with Asimov's Auditor, without any changes to it. The Auditor's "Project too new" message has to contain one of the phrases in the settings, by default `New Project Megathread`.
 

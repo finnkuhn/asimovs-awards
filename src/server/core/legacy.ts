@@ -1,27 +1,25 @@
-// The first test version (0.0.1 and 0.0.2) made showcase posts without a megathread. This removes what it left
-// behind: its posts, if they still exist, and its data. Can be deleted once every subreddit runs a newer version.
+// Up to 0.0.6 every round had two posts, a showcase and a separate megathread. This takes both down, so a round with
+// a single post can start. Can be deleted once every subreddit runs a newer version.
 import { redis } from '@devvit/web/server';
 import { findPost, isApp } from './reddit';
 import { attempt } from './retry';
+import * as store from './store';
 import type { T3 } from './store';
 
-export async function cleanUpFirstVersion(): Promise<void> {
-  const last = Number((await redis.get('round:current')) ?? 0);
-  if (!last) return;
-  for (let n = 1; n <= last + 1; n++) {
-    const postId = await redis.hGet(`round:${n}`, 'postId');
-    const post = postId ? await findPost(postId as T3) : null;
+export async function retireTwoPostRound(): Promise<void> {
+  const id = await store.getCurrentRoundId();
+  const key = `v2:round:${id}`;
+  const threadId = id ? await redis.hGet(key, 'threadId') : undefined;
+  if (!threadId) return;
+  const postId = await redis.hGet(key, 'postId');
+  for (const old of [threadId, postId]) {
+    const post = old ? await findPost(old as T3) : null;
     if (post === undefined) return; // Reddit didn't answer, try again later
-    if (post && isApp(post.authorName)) await attempt('delete old showcase', () => post.delete());
-
-    for (const { member } of await redis.zRange(`round:${n}:entries`, 0, -1, { by: 'rank' })) {
-      const commentId = await redis.hGet(`entry:${member}`, 'commentId');
-      await redis.del(`entry:${member}`, `cache:comments:${member}`, `own:${member}`);
-      if (commentId) await redis.del(`comment:${commentId}`);
-    }
-    await redis.del(`round:${n}`, `round:${n}:entries`, `round:${n}:votes`, `once:results:${n}`);
-    if (postId) await redis.del(`own:${postId}`);
+    if (post && isApp(post.authorName)) await attempt('delete old post', () => post.delete());
   }
-  await redis.del('round:current', 'flag:stopped');
-  console.log(`[CLEANUP] Removed ${last} showcase(s) of the first version`);
+  for (const entry of await store.getEntries(id)) await store.deleteEntry(entry);
+  await store.once(`results:${id}`); // nothing to announce
+  await redis.hSet(key, { status: 'closed', postId: '' });
+  await redis.hDel(key, ['threadId']);
+  console.log(`[CLEANUP] Took down the separate showcase and megathread of round ${id}`);
 }

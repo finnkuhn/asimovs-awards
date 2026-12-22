@@ -46,7 +46,7 @@ menu.post('/open', async (c) => {
   if (round?.status === 'open' && round.postId) return c.json<UiResponse>({ navigateTo: postUrl(round.postId) });
   const { active } = await loadSettings();
   return c.json<UiResponse>({
-    showToast: active ? 'The posts are being created. Try again in a minute.' : 'Turn on "Active" in the app settings first.',
+    showToast: active ? 'The megathread is being created. Try again in a minute.' : 'Turn on "Active" in the app settings first.',
   });
 });
 
@@ -57,7 +57,7 @@ menu.post('/end', async (c) =>
       form: {
         title: 'Start the next week now?',
         description:
-          'Voting ends right away, the winners are told, and a new megathread and showcase are posted. This cannot be undone. If "Active" is off in the settings, no new posts are made.',
+          'Voting ends right away, the winners are told, and a new megathread is posted. This cannot be undone. If "Active" is off in the settings, no new one is posted.',
         acceptLabel: 'End this week',
         fields: [],
       },
@@ -103,10 +103,10 @@ validation.post('/fields', async (c) => {
   );
 });
 
-validation.post('/thread-body', async (c) => {
+validation.post('/thread-text', async (c) => {
   const { value } = await c.req.json<SettingsValidationRequest<string>>();
   return c.json<SettingsValidationResponse>(
-    !value?.trim() || /\{(howto|template|showcase)\}/.test(value)
+    !value?.trim() || /\{(howto|template)\}/.test(value)
       ? { success: true }
       : { success: false, error: 'Add {howto} where the text should explain how to add a project.' }
   );

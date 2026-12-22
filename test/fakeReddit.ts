@@ -85,7 +85,7 @@ export function fakeReddit() {
   const mock = (name: string, fn: (...args: never[]) => unknown) =>
     vi.spyOn(reddit as never, name as never).mockImplementation(fn as never);
 
-  mock('submitCustomPost', async (o: { title: string }) =>
+  const submitCustomPost = mock('submitCustomPost', async (o: { title: string }) =>
     addPost({ title: o.title, authorId: 't2_app', authorName: APP, removed: false, removedByCategory: undefined })
   );
   const submitPost = mock('submitPost', async (o: { title: string; text: string; runAs?: string }) =>
@@ -123,5 +123,5 @@ export function fakeReddit() {
   const user = { createdAt: new Date('2020-01-01'), linkKarma: 100, commentKarma: 100 };
   mock('getCurrentUser', async () => user);
 
-  return { banned, moderators, nextComment, posts, comments, messages, user, addPost, addComment, submitPost, remove, setPostFlair };
+  return { submitCustomPost, banned, moderators, nextComment, posts, comments, messages, user, addPost, addComment, submitPost, remove, setPostFlair };
 }

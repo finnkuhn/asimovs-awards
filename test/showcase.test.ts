@@ -40,7 +40,7 @@ async function setUp() {
   const world = fakeReddit();
   await tick(true);
   const round = (await store.getCurrentRound())!;
-  const threadId = round.threadId!;
+  const threadId = round.postId!;
 
   const comment = async (fields: Record<string, unknown> = {}) => {
     const c = world.addComment({
@@ -69,30 +69,30 @@ const toEnd = async () => void setTime((await store.getCurrentRound())!.endsAt +
 
 // --- The weekly posts ---
 
-asAuthor('both posts appear right after installing, pinned and linked, and then every Friday', async () => {
+asAuthor('the megathread appears right after installing, pinned and explained, and then every Friday', async () => {
   const world = fakeReddit();
   await trigger('app-install', {});
-  await tick(false); // no second pair
-  const [showcase, thread] = [...world.posts.values()];
-  expect([showcase!.title, thread!.title]).toEqual([
-    'New Project Showcase - Week of 28 Dec 2026', 'New Project Megathread - Week of 28 Dec 2026',
-  ]);
-  expect(world.posts.size).toBe(2);
-  expect(thread!.stickied && showcase!.stickied).toBe(true);
-  expect(thread!.body).toContain('**A new thread will be posted every Friday.**');
-  expect(thread!.body).toContain('* **AI Involvement:** (Please be transparent.)');
-  expect(thread!.body).toContain(`/comments/${showcase!.id.slice(3)}/`);
-  expect(thread!.body).not.toMatch(/\{\w+\}/);
+  await tick(false); // no second one
+  const [thread] = [...world.posts.values()];
+  expect(world.posts.size).toBe(1);
+  expect(thread!.title).toBe('New Project Megathread - Week of 28 Dec 2026');
+  expect(thread!.stickied).toBe(true);
+  const [intro] = world.comments;
+  expect(intro).toMatchObject({ parentId: thread!.id, authorName: APP });
+  expect(intro!.distinguish).toHaveBeenCalledWith(true);
+  expect(intro!.body).toContain('**A new thread will be posted every Friday.**');
+  expect(intro!.body).toContain('* **AI Involvement:** (Please be transparent.)');
+  expect(intro!.body).not.toMatch(/\{\w+\}/);
 
   setTime(Date.parse('2026-12-31T22:59Z'));
   await tick(true);
-  expect(world.posts.size).toBe(2);
+  expect(world.posts.size).toBe(1);
   setTime(Date.parse('2026-12-31T23:00Z'));
   await tick(true);
   await tick(true);
-  expect(world.posts.size).toBe(4);
+  expect(world.posts.size).toBe(2);
   expect([...world.posts.values()].at(-1)!.title).toBe('New Project Megathread - Week of 1 Jan 2027');
-  expect(thread!.stickied || showcase!.stickied).toBe(false);
+  expect(thread!.stickied).toBe(false);
 });
 
 off('nothing is posted while the app is turned off', async () => {
@@ -103,12 +103,14 @@ off('nothing is posted while the app is turned off', async () => {
 
 asAuthor('an interrupted start is finished without posting twice', async () => {
   const world = fakeReddit();
-  world.submitPost.mockRejectedValueOnce(new Error('Reddit is down') as never);
+  world.submitCustomPost.mockRejectedValueOnce(new Error('Reddit is down') as never);
   await tick(true).catch(() => {});
   expect((await store.getCurrentRound())!.status).toBe('opening');
   await tick(true);
+  await tick(true);
   expect((await store.getCurrentRound())!.status).toBe('open');
-  expect(world.posts.size).toBe(2);
+  expect(world.posts.size).toBe(1);
+  expect(world.comments).toHaveLength(1);
 });
 
 asAuthor('its posts are approved again after a bot or filter removes them, but not after a person does', async () => {
@@ -130,38 +132,29 @@ asAuthor('its posts are approved again after a bot or filter removes them, but n
   expect(thread.removed).toBe(true);
 });
 
-asAuthor('a deleted megathread starts a new round, a deleted showcase is replaced', async () => {
-  const { world, round, comment } = await setUp();
-  const c = await comment();
-  await vote(c.id, 1);
-  await world.posts.get(round.postId!)!.delete();
+asAuthor('a deleted megathread is replaced by a new one, without winners', async () => {
+  const { world, threadId, comment } = await setUp();
+  await vote((await comment()).id, 5);
+  await world.posts.get(threadId)!.delete();
   await tick(true);
-  const same = (await store.getCurrentRound())!;
-  expect(same).toMatchObject({ id: 1, status: 'open', threadId: round.threadId });
-  expect(same.postId).not.toBe(round.postId);
-  expect(world.posts.get(round.threadId!)!.body).toContain(`/comments/${same.postId!.slice(3)}/`);
-  expect((await init()).entries).toHaveLength(1);
-
-  await world.posts.get(round.threadId!)!.delete();
-  await tick(true);
-  expect(await store.getCurrentRound()).toMatchObject({ id: 2, status: 'open' });
+  const round = (await store.getCurrentRound())!;
+  expect(round).toMatchObject({ id: 2, status: 'open' });
+  expect(round.postId).not.toBe(threadId);
   expect(world.messages).toEqual([]);
 });
 
-asAuthor('leftovers of the first version are removed', async () => {
+asAuthor('rounds from when there were two posts are taken down', async () => {
   const world = fakeReddit();
-  const old = world.addPost({ authorName: APP, removed: false });
-  const other = world.addPost({ authorName: 'someone', removed: false });
-  await redis.set('round:current', '2');
-  await redis.hSet('round:1', { postId: old.id, status: 'open' });
-  await redis.hSet('round:2', { postId: other.id, status: 'open' });
-  await redis.zAdd('round:1:entries', { member: 't3_e', score: 1 });
-  await redis.hSet('entry:t3_e', { state: 'active' });
+  const [showcase, thread] = [world.addPost({ authorName: APP }), world.addPost({ authorName: APP })];
+  await redis.set('v2:current', '1');
+  await redis.hSet('v2:round:1', { status: 'open', postId: showcase.id, threadId: thread.id, startedAt: '1', endsAt: String(NOW * 2) });
   await tick(true);
-  expect(old.delete).toHaveBeenCalled();
-  expect(other.delete).not.toHaveBeenCalled();
-  expect(await redis.exists('round:current', 'round:1', 'round:2', 'entry:t3_e')).toBe(0);
-  expect((await store.getCurrentRound())!.id).toBe(1);
+  await tick(true);
+  expect(showcase.delete).toHaveBeenCalledTimes(1);
+  expect(thread.delete).toHaveBeenCalledTimes(1);
+  expect(await store.getCurrentRound()).toMatchObject({ id: 2, status: 'open' });
+  expect(world.posts.size).toBe(3);
+  expect(world.comments).toHaveLength(1); // no results in the old thread
 });
 
 // --- Projects from the megathread ---
@@ -478,16 +471,15 @@ withForm('other top-level comments are removed and explained, except from modera
   expect(repliesTo(other.id)).toHaveLength(0);
 });
 
-withForm('the megathread explains the form and follows the settings', async () => {
-  const { world, round, threadId } = await setUp();
-  const thread = world.posts.get(threadId)!;
-  expect(thread.body).toContain('choose **Add project**. The form asks for');
-  expect(thread.body).not.toMatch(/\{\w+\}/);
+withForm('the pinned comment explains the form and follows the settings', async () => {
+  const { world, round } = await setUp();
+  const intro = world.comments[0]!;
+  expect(intro.body).toContain('Choose **Add project** in the post above. The form asks for');
   await tick(true);
-  expect(thread.edit).not.toHaveBeenCalled();
-  await store.setThreadText(round.id, 'an older text');
+  expect(intro.edit).not.toHaveBeenCalled();
+  await store.setIntro(round.id, { id: intro.id as store.T1, text: 'an older text' });
   await tick(true);
-  expect(thread.edit).toHaveBeenCalledTimes(1);
+  expect(intro.edit).toHaveBeenCalledTimes(1);
 });
 
 // --- The end of the week ---
@@ -515,7 +507,7 @@ asAuthor('the top 3 win, get a message, and the author can publish once', async 
   expect(next.id).toBe(2);
   const results = world.comments.filter((c) => c.parentId === threadId && c.body.includes("week's winners"));
   expect(results).toHaveLength(1);
-  expect(results[0]!.body).toContain(`/comments/${next.threadId!.slice(3)}/`);
+  expect(results[0]!.body).toContain(`/comments/${next.postId!.slice(3)}/`);
 
   const { wins } = await init();
   expect(wins).toMatchObject([{ entryId: all[1]!.id, rank: 1 }]);
@@ -573,7 +565,7 @@ asAuthor('an interrupted closing is finished by the next tick', async () => {
 asAuthor('a moderator can start the next week early', async () => {
   const { world } = await setUp();
   expect(await endNow()).toMatchObject({ id: 2, status: 'open' });
-  expect(world.posts.size).toBe(4);
+  expect(world.posts.size).toBe(2);
 });
 
 asAuthor('projects of deleted accounts are forgotten, also in old rounds', async () => {

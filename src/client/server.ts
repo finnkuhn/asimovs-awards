@@ -4,7 +4,7 @@ import type { EntryView, ErrorResponse, InitResponse } from '../shared/api';
 
 const loadShowcase = async () => read<InitResponse>(await fetch('/api/init'));
 
-/** The showcase's data. It's read again when people come back, usually from the megathread. */
+/** The megathread's data. It's read again when people come back, usually from the comments. */
 export function useShowcase() {
   const [data, setData] = useState<InitResponse | null>(null);
   const [failed, setFailed] = useState(false);

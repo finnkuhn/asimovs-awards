@@ -41,7 +41,6 @@ export type RoundView = {
   endsAt: number;
   winnerCount: number;
   minVotes: number;
-  threadUrl: string | null;
 };
 
 export type FieldView = { label: string; hint: string; required: boolean; kind: 'title' | 'link' | 'text' };
@@ -55,7 +54,7 @@ export type InitResponse = {
   fields: FieldView[];
   /** The user's wins that can still be published */
   wins: WinView[];
-  /** The newest showcase, when this post shows an older one */
+  /** The newest megathread, when this post shows an older one */
   currentUrl: string | null;
   winnersPublishedByApp: boolean;
 };

@@ -41,7 +41,7 @@ async function requireEntry(c: Context): Promise<{ entry: Entry; round: Round }>
   const entry = await store.getEntry(c.req.param('id') ?? '');
   const round = entry && (await store.getRound(entry.round));
   if (!entry || !round || entry.state !== 'active') {
-    throw new UserError('This project is no longer in the showcase.');
+    throw new UserError('This project is no longer in the megathread.');
   }
   return { entry, round };
 }
@@ -109,7 +109,7 @@ api.get('/init', async (c) => {
         addedAt: entry.addedAt,
         votes: countsVisible ? (votes.get(entry.id) ?? 0) : null,
         comments: entry.comments,
-        url: commentUrl(round.threadId ?? '', entry.id),
+        url: commentUrl(round.postId ?? '', entry.id),
         voted: mine.has(entry.id),
         mine: userId !== undefined && entry.authorId === userId,
         rank: entry.rank,
@@ -126,7 +126,6 @@ api.get('/init', async (c) => {
           endsAt: round.endsAt,
           winnerCount: config.winnerCount,
           minVotes: config.minVotes,
-          threadUrl: round.threadId && postUrl(round.threadId),
         }
       : null,
     entries,
@@ -143,7 +142,7 @@ api.post('/entries', async (c) => {
   const id = requireUser();
   const name = context.username;
   const round = await store.getCurrentRound();
-  if (!name || !round?.threadId || !isOpen(round)) throw new UserError('This week is over. Open the current showcase instead.');
+  if (!name || !round?.postId || !isOpen(round)) throw new UserError('This week is over. Open the current megathread instead.');
   const config = await loadSettings();
   if (!config.fromComments) throw new UserError('Projects can only be added as a post here.');
   const { answers } = await c.req.json<AddRequest>();

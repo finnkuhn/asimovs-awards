@@ -1,4 +1,4 @@
-// How projects get into the showcase: with the app's form, as a removed post whose author agreed to have it moved,
+// How projects get into the megathread: with the app's form, as a removed post whose author agreed to have it moved,
 // or, if the subreddit allows it, as a comment in the megathread. Either way there is one comment in the megathread per project, and that comment decides:
 // if it's removed the project is hidden, if it's approved the project is back, if it's deleted the project is gone.
 import { context, reddit, type Comment, type Post } from '@devvit/web/server';
@@ -49,10 +49,10 @@ export async function syncComment(comment: Comment, round: Round, config: Settin
     const project = readSubmission(comment.body, config.fields);
     if (!entry) {
       if (await store.isPosting(comment.authorId)) return; // the form is about to add it
-      // A moderator who approves a comment wants it to stay, and in the showcase if it describes a project
+      // A moderator who approves a comment wants it to stay, and in the list if it describes a project
       const wanted = visible || comment.approved;
       if (config.onlyForm && !wanted) {
-        if (!(await isModerator(comment.authorName))) await sendToForm(comment, round, config);
+        if (!(await isModerator(comment.authorName))) await sendToForm(comment, config);
         return;
       }
       if ((config.onlyForm || !config.fromComments) && (!wanted || project.missing.length || !project.usesTemplate)) return;
@@ -101,11 +101,10 @@ async function isModerator(username: string): Promise<boolean> {
 }
 
 /** Reddit can't lock only the top level of a thread, so comments there are removed and their authors told why */
-async function sendToForm(comment: Comment, round: Round, config: Settings): Promise<void> {
+async function sendToForm(comment: Comment, config: Settings): Promise<void> {
   await withRetry('remove comment', () => comment.remove());
-  const form = round.postId ? `[showcase](${postUrl(round.postId)})` : 'showcase';
   const how = config.fromComments
-    ? `To add yours, open the ${form} and choose **Add project**.`
+    ? 'To add yours, choose **Add project** in the post above.'
     : 'To add yours, share it as a normal post. You can then have it moved here.';
   await setNotice(
     comment.id,
@@ -142,7 +141,7 @@ export async function addFromForm(
     if (banned.length) throw new UserError("You can't post in this community.");
 
     await store.markPosting(user.id);
-    const comment = await reddit.submitComment({ id: round.threadId!, text, runAs: 'USER' });
+    const comment = await reddit.submitComment({ id: round.postId!, text, runAs: 'USER' });
     const byApp = isApp(comment.authorName);
     const created = await saveEntry(comment, round, project, { id: user.id, name: user.name });
     if (isHidden(comment)) await setEntryState(created, 'removed'); // held by a filter until a moderator approves it
@@ -189,8 +188,8 @@ async function saveEntry(
 function askForMissing(missing: string[], usesTemplate: boolean, config: Settings): string {
   const labels = missing.map((label) => `**${escapeMarkdown(label)}**`).join(', ');
   return usesTemplate
-    ? `Thanks for sharing your project! To get it into the showcase, please edit your comment and fill in: ${labels}.\n\nIt's added automatically once everything is there.`
-    : `Thanks for sharing your project! To get it into the showcase, please edit your comment and use this template:\n\n${renderTemplate(config.fields)}\n\nIt's added automatically once everything is there.`;
+    ? `Thanks for sharing your project! To get it into the list above, please edit your comment and fill in: ${labels}.\n\nIt's added automatically once everything is there.`
+    : `Thanks for sharing your project! To get it into the list above, please edit your comment and use this template:\n\n${renderTemplate(config.fields)}\n\nIt's added automatically once everything is there.`;
 }
 
 async function findConflict(
@@ -203,14 +202,14 @@ async function findConflict(
     (e) => e.authorId === comment.authorId && e.id !== comment.id && (e.state === 'active' || e.state === 'removed')
   );
   if (own.some((e) => sameLink(e.link, project.link))) {
-    return "This project is already in this week's showcase, so it wasn't added a second time.";
+    return "This project is already in this week's megathread, so it wasn't added a second time.";
   }
   return own.filter((e) => e.state === 'active').length >= config.maxPerAuthor
-    ? `You can have up to ${config.maxPerAuthor} ${config.maxPerAuthor === 1 ? 'project' : 'projects'} in the showcase each week, so this one wasn't added. You're welcome to post it again next week.`
+    ? `You can have up to ${config.maxPerAuthor} ${config.maxPerAuthor === 1 ? 'project' : 'projects'} in the megathread each week, so this one wasn't added. You're welcome to post it again next week.`
     : undefined;
 }
 
-/** The app's reply to a comment that isn't in the showcase. There is only ever one, and it goes once it's solved. */
+/** The app's reply to a comment that isn't in the list. There is only ever one, and it goes once it's solved. */
 async function setNotice(commentId: T1, text: string): Promise<void> {
   const notice = await store.getNotice(commentId);
   if (notice?.text === text) return;
@@ -245,14 +244,14 @@ async function getAvatar(username: string): Promise<string | null> {
 
 /** Go through the whole megathread */
 export async function syncThread(round: Round, config: Settings): Promise<void> {
-  if (!round.threadId) return;
-  const threadId = round.threadId;
+  if (!round.postId) return;
+  const postId = round.postId;
   const comments = await withRetry('read megathread', () =>
-    reddit.getComments({ postId: threadId, depth: 1, limit: 1000, sort: 'new' }).all()
+    reddit.getComments({ postId, depth: 1, limit: 1000, sort: 'new' }).all()
   );
   const seen = new Set<string>();
   for (const comment of comments) {
-    if (comment.parentId !== threadId) continue;
+    if (comment.parentId !== postId) continue;
     seen.add(comment.id);
     // Reddit checks new comments for spam first. Give it time, or a spam comment could get approved here.
     if (Date.now() - comment.createdAt.getTime() < 2 * 60_000) continue;
@@ -289,7 +288,7 @@ export async function setEntryState(entry: Entry, state: Entry['state']): Promis
   entry.state = state;
 }
 
-/** Forget a project whose author deleted it, or doesn't want it in the showcase anymore */
+/** Forget a project whose author deleted it, or doesn't want it in the megathread anymore */
 export async function purgeEntry(entry: Entry): Promise<void> {
   await attempt('take down comment', async () => {
     const comment = await reddit.getCommentById(entry.id);
@@ -342,14 +341,14 @@ export async function offerToAdd(post: Post, config: Settings, byModerator = fal
   if (!(await store.once(`offer:${post.id}`))) return false;
 
   const round = await store.getCurrentRound();
-  const thread = round?.threadId ? `[megathread](${postUrl(round.threadId)})` : 'megathread';
+  const thread = round?.postId ? `[megathread](${postUrl(round.postId)})` : 'megathread';
   const { missing } = readPost(post, config);
   const answer = missing.length
     ? `To agree, reply to this comment and fill in:\n\n${missingLines(missing, config)}`
     : 'To agree, reply **yes** to this comment.';
   const comment = await say(
     post.id,
-    `This looks like a new project. I can add it to this week's ${thread} and showcase for you. People can vote for it, and the top ${config.winnerCount} get their own post.\n\n${answer}\n\nYou can take it out again at any time. If you don't want this, just ignore this comment.`
+    `This looks like a new project. I can add it to this week's ${thread} for you. People can vote for it, and the top ${config.winnerCount} get their own post.\n\n${answer}\n\nYou can take it out again at any time. If you don't want this, just ignore this comment.`
   );
   await store.saveOffer(comment.id, { postId: post.id, answers: '' });
   console.log(`[OFFER] Asked u/${post.authorName} about ${post.id}`);
@@ -389,7 +388,7 @@ async function answerOffer(reply: Comment, config: Settings): Promise<void> {
     }
 
     const round = await store.getCurrentRound();
-    if (!round?.threadId || round.status !== 'open' || Date.now() >= round.endsAt) {
+    if (!round?.postId || round.status !== 'open' || Date.now() >= round.endsAt) {
       await store.addWaitingReply(reply.id); // the next round is about to open
       return;
     }
@@ -403,7 +402,7 @@ async function answerOffer(reply: Comment, config: Settings): Promise<void> {
     const entry = await addPost(post, project, round, config);
     await store.closeOffer(offerId);
     await edit(
-      `Your project is now [in the megathread](${commentUrl(round.threadId, entry.id)}) and in the showcase. To take it out again, reply **remove** to the comment there.`
+      `Your project is now [in the megathread](${commentUrl(round.postId, entry.id)}). To take it out again, reply **remove** to the comment there.`
     );
   });
 }
@@ -419,7 +418,7 @@ async function addPost(post: Post, project: Submission, round: Round, config: Se
     ...(project.summary ? [`* **${description?.label ?? 'Description'}:** ${escapeMarkdown(project.summary)}`] : []),
   ];
   const comment = await say(
-    round.threadId!,
+    round.postId!,
     `New project by u/${post.authorName}, moved here from [their post](${postUrl(post.id)}) with their permission:\n\n${lines.join('\n')}\n\nu/${post.authorName}, reply **remove** if you want to take it out again.`
   );
   return saveEntry(comment, round, project, { id: post.authorId!, name: post.authorName }, post.id);
@@ -436,7 +435,7 @@ export async function addWaitingReplies(config: Settings): Promise<void> {
 /** A comment appeared: it's new, was edited, or a moderator approved it */
 export async function handleComment(comment: Comment, known?: Settings, visible?: boolean): Promise<void> {
   if (!comment.parentId.startsWith('t1_')) {
-    const round = await store.getRoundByThread(comment.postId);
+    const round = await store.getRoundByPost(comment.postId);
     if (!round) return;
     const config = known ?? (await loadSettings());
     await syncComment(comment, round, config, visible);
@@ -457,11 +456,11 @@ export async function handleComment(comment: Comment, known?: Settings, visible?
 /** New projects in an old megathread would never be voted on */
 async function pointToCurrentThread(comment: Comment, round: Round, config: Settings): Promise<void> {
   const current = await store.getCurrentRound();
-  if (!current?.threadId || current.id === round.id || (await store.getEntry(comment.id))) return;
+  if (!current?.postId || current.id === round.id || (await store.getEntry(comment.id))) return;
   if (!readSubmission(comment.body, config.fields).usesTemplate) return;
   await setNotice(
     comment.id,
-    `This week's showcase is over. Please post your project in the [current megathread](${postUrl(current.threadId)}) instead.`
+    `This week is over. Please add your project in the [current megathread](${postUrl(current.postId)}) instead.`
   );
 }
 
