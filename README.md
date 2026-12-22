@@ -22,6 +22,8 @@ Both posts appear right after installing. New ones follow every week at the chos
 
 **Voting** works in the feed and in the full view. Everyone sees the projects in a different order, so the first ones don't have an advantage. Comments open in the megathread.
 
+Upvotes on a project's comment in the megathread count as well, unless that's turned off in the settings. They are read when someone opens the showcase, at most every 15 seconds, and once more when the week ends. The upvote every comment starts with doesn't count, and downvotes only cancel out upvotes. Reddit doesn't say who upvoted a comment, so someone can vote in both places, and the minimum account age and karma only apply to votes in the showcase. Votes in the showcase don't change the comment's score, because apps can't vote on Reddit.
+
 **Winners** get a private message and can create their post from their own account, after editing it if they like. It must still link to the project people voted for. Alternatively, the app can publish the posts itself.
 
 ## For moderators

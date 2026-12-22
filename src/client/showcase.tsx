@@ -144,7 +144,7 @@ function List(props: {
             {!round
               ? 'The projects of this week are no longer stored.'
               : open
-                ? `Vote for every project you like. The top ${round.winnerCount} with at least ${plural(round.minVotes, 'vote')} ${data.winnersPublishedByApp ? 'get' : 'can create'} their own post.`
+                ? `Vote for every project you like. The top ${round.winnerCount} with at least ${plural(round.minVotes, 'vote')} ${data.winnersPublishedByApp ? 'get' : 'can create'} their own post.${data.upvotesCount ? ' Upvotes in the megathread count too.' : ''}`
                 : winners.length
                   ? 'These projects got the most votes.'
                   : 'No project got enough votes to win.'}

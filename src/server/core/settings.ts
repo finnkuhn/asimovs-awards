@@ -24,6 +24,7 @@ export type Settings = {
   showcaseTitle: string;
   showcaseFlair: string;
   pinPosts: boolean;
+  countUpvotes: boolean;
   showVotes: boolean;
   minAccountAgeDays: number;
   minKarma: number;
@@ -84,6 +85,7 @@ export function parseSettings(raw: Record<string, unknown>): Settings {
     showcaseTitle: text('showcaseTitle', SHOWCASE_TITLE),
     showcaseFlair: text('showcaseFlair'),
     pinPosts: bool('pinPosts', true),
+    countUpvotes: bool('countUpvotes', true),
     showVotes: bool('showVotes', true),
     minAccountAgeDays: num('minAccountAgeDays', 7, 0, 365),
     minKarma: num('minKarma', 0, 0, 10_000),

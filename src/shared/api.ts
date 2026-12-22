@@ -53,6 +53,8 @@ export type InitResponse = {
   wins: WinView[];
   /** The newest showcase, when this post shows an older one */
   currentUrl: string | null;
+  /** Upvotes in the megathread count as votes */
+  upvotesCount: boolean;
   winnersPublishedByApp: boolean;
 };
 

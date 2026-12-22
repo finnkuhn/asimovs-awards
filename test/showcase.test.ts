@@ -15,6 +15,7 @@ const asVoter = createDevvitTest({ userId: 't2_voter', username: 'voter', settin
 const auto = createDevvitTest({ settings: { ...settings, winnerMode: ['auto'] } });
 const off = createDevvitTest({ settings: { ...settings, active: false } });
 const onlyComments = createDevvitTest({ settings: { ...settings, source: ['comments'] } });
+const onlyShowcase = createDevvitTest({ settings: { ...settings, countUpvotes: false } });
 const onlyPosts = createDevvitTest({ settings: { ...settings, source: ['posts'] } });
 
 const NOW = Date.parse('2026-12-28T12:00Z'); // a Monday
@@ -365,6 +366,37 @@ asVoter('votes count once, can be taken back, and stop at the end of the week', 
   expect((await call<VoteResponse>(url, { on: false })).data.votes).toBe(0);
   await toEnd();
   expect((await call(url, { on: true })).status).toBe(400);
+});
+
+asVoter('upvotes in the megathread count until the week ends', async () => {
+  const { comment } = await setUp();
+  const [a, b, c] = [
+    await comment(),
+    await comment({ body: template('B', 'https://github.com/a/b'), authorId: 't2_b', authorName: 'b' }),
+    await comment({ body: template('C', 'https://github.com/a/c'), authorId: 't2_c', authorName: 'c' }),
+  ];
+  const votes = async (id: string) => (await init()).entries.find((e) => e.id === id)!.votes;
+  expect(await votes(a.id)).toBe(0); // everyone upvotes their own comment
+
+  [a.score, b.score, c.score] = [5, 3, -7];
+  expect(await votes(a.id)).toBe(0); // read moments ago
+  await redis.del('v2:flag:upvotes'); // 15 seconds later
+  expect([await votes(a.id), await votes(b.id), await votes(c.id)]).toEqual([4, 2, 0]);
+  expect((await call<VoteResponse>(`/api/entries/${b.id}/vote`, { on: true })).data.votes).toBe(3);
+
+  b.score = 6; // right before the end
+  await toEnd();
+  await tick(false);
+  expect([(await store.getEntry(b.id))!.rank, (await store.getEntry(a.id))!.rank]).toEqual([1, 2]);
+  b.score = 50;
+  await tick(true);
+  expect((await store.getEntry(b.id))!.upvotes).toBe(5);
+});
+
+onlyShowcase('upvotes can be left out', async () => {
+  const { comment } = await setUp();
+  await comment({ score: 10 });
+  expect((await init()).entries[0]!.votes).toBe(0);
 });
 
 asVoter('new accounts cannot vote, and strangers cannot touch a project', async () => {

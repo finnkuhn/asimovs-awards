@@ -13,7 +13,7 @@ To keep the subreddit feed from being overwhelmed (particularly with the rapid i
 * **A new thread will be posted every {day}.**
 * **You can post here ANY day of the week.** You do not have to wait until {day} to share your new project.
 * **Standalone new project posts will be removed** and moved to the current week's megathread.
-* **Vote for your favorites in the [showcase]({showcase}).** At the end of the week, the top {count} projects get their own post.
+* **Vote for your favorites in the [showcase]({showcase}), or upvote them here.** At the end of the week, the top {count} projects get their own post.
 
 To find past New Project Megathreads just use the [search](https://www.reddit.com/r/{subreddit}/search/?q=%22New%20Project%20Megathread%20-%22&type=posts&sort=new).
 

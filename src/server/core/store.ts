@@ -47,6 +47,8 @@ export type Entry = {
   summary: string;
   body: string;
   addedAt: number;
+  /** Upvotes of the comment in the megathread, as of the last check while the round was open */
+  upvotes: number;
   comments: number;
   rank: number | null;
   claim: ClaimState | null;
@@ -175,6 +177,7 @@ export async function getEntry(id: string): Promise<Entry | undefined> {
     summary: h.summary ?? '',
     body: h.body ?? '',
     addedAt: Number(h.addedAt),
+    upvotes: Number(h.upvotes ?? 0),
     comments: Math.max(0, Number(h.comments ?? 0)),
     rank: h.rank ? Number(h.rank) : null,
     claim: (h.claim as ClaimState) || null,
@@ -291,6 +294,12 @@ export async function getVotes(round: number): Promise<Map<string, number>> {
 
 export async function getMyVotes(round: number, userId: string): Promise<Set<string>> {
   return new Set(Object.keys((await redis.hGetAll(myVotesKey(round, userId))) ?? {}));
+}
+
+/** Votes in the showcase plus, if the subreddit wants that, upvotes in the megathread */
+export async function countVotes(entries: Entry[], round: number, withUpvotes: boolean): Promise<Map<string, number>> {
+  const votes = await getVotes(round);
+  return new Map(entries.map((e) => [e.id, (votes.get(e.id) ?? 0) + (withUpvotes ? e.upvotes : 0)]));
 }
 
 // --- Wins --------------------------------------------------------------------------------------

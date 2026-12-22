@@ -92,8 +92,8 @@ async function closeRound(round: Round, config: Settings): Promise<void> {
   round.status = 'closing';
   await store.saveRound(round);
 
-  const votes = await store.getVotes(round.id);
   const entries = (await store.getEntries(round.id)).filter((e) => e.state === 'active');
+  const votes = await store.countVotes(entries, round.id, config.countUpvotes);
   const winners = entries.filter((e) => e.rank !== null).sort((a, b) => a.rank! - b.rank!);
   const others = rankEntries(
     entries
@@ -121,10 +121,10 @@ async function closeRound(round: Round, config: Settings): Promise<void> {
 async function announce(round: Round, config: Settings, next?: Round): Promise<void> {
   if (!round.threadId || !(await store.once(`results:${round.id}`))) return;
   const threadId = round.threadId;
-  const votes = await store.getVotes(round.id);
   const winners = (await store.getEntries(round.id))
     .filter((e) => e.rank !== null && e.state === 'active')
     .sort((a, b) => a.rank! - b.rank!);
+  const votes = await store.countVotes(winners, round.id, config.countUpvotes);
   const list = winners.map((w) => {
     const count = votes.get(w.id) ?? 0;
     return `${w.rank}. **${escapeMarkdown(w.title)}** by u/${w.author} (${count} ${count === 1 ? 'vote' : 'votes'})`;

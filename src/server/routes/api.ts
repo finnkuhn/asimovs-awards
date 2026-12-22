@@ -13,7 +13,7 @@ import {
   type VoteResponse,
   type WinView,
 } from '../../shared/api';
-import { withdraw } from '../core/projects';
+import { refreshUpvotes, withdraw } from '../core/projects';
 import { commentUrl, postUrl } from '../core/reddit';
 import { loadSettings, type Settings } from '../core/settings';
 import * as store from '../core/store';
@@ -87,9 +87,14 @@ api.get('/init', async (c) => {
 
   let entries: EntryView[] = [];
   if (round) {
-    const [all, votes, mine] = await Promise.all([
-      store.getEntries(round.id),
-      store.getVotes(round.id),
+    if (config.countUpvotes && isOpen(round)) {
+      // The showcase still opens if Reddit is slow or fails, just with the last known numbers
+      const refresh = refreshUpvotes(round).catch((e) => console.error('[ERROR] Reading upvotes:', e));
+      await Promise.race([refresh, new Promise((resolve) => setTimeout(resolve, 2000))]);
+    }
+    const all = await store.getEntries(round.id);
+    const [votes, mine] = await Promise.all([
+      store.countVotes(all, round.id, config.countUpvotes),
       userId ? store.getMyVotes(round.id, userId) : new Set<string>(),
     ]);
     const countsVisible = config.showVotes || !isOpen(round);
@@ -129,6 +134,7 @@ api.get('/init', async (c) => {
     entries,
     wins: userId ? await getWinViews(userId) : [],
     currentUrl: current?.postId && current.postId !== postId ? postUrl(current.postId) : null,
+    upvotesCount: config.countUpvotes,
     winnersPublishedByApp: config.winnerMode === 'auto',
   });
 });
@@ -144,7 +150,9 @@ api.post('/entries/:id/vote', async (c) => {
   if (on) await requireVoter(userId, config);
 
   await store.setVote(round.id, entry.id, userId, on);
-  const votes = config.showVotes ? ((await store.getVotes(round.id)).get(entry.id) ?? 0) : null;
+  const votes = config.showVotes
+    ? ((await store.countVotes([entry], round.id, config.countUpvotes)).get(entry.id) ?? 0)
+    : null;
   return c.json<VoteResponse>({ voted: on, votes });
 });
 

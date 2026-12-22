@@ -30,6 +30,7 @@ export async function syncComment(comment: Comment, round: Round, config: Settin
       return;
     }
     if (entry?.state === 'withdrawn') return;
+    if (entry && round.status === 'open') await saveUpvotes(entry, comment);
     if (isApp(comment.authorName) || round.status !== 'open') {
       // The app's own comments don't change, and after the end of a round neither do the others count
       if (entry?.state === 'removed') await setEntryState(entry, 'active');
@@ -65,6 +66,7 @@ export async function syncComment(comment: Comment, round: Round, config: Settin
         avatar: await getAvatar(comment.authorName),
         ...content,
         addedAt: Date.now(),
+        upvotes: upvotesOf(comment),
         comments: 0,
         rank: null,
         claim: null,
@@ -81,6 +83,28 @@ export async function syncComment(comment: Comment, round: Round, config: Settin
     // Clears it from the mod queue, and keeps other bots from picking it up
     if (config.approveComments && !comment.approved) await attempt('approve project', () => comment.approve());
   });
+}
+
+/** Every comment starts with an upvote from its own author, which doesn't count. Downvotes can't go below zero. */
+const upvotesOf = (comment: Comment) => Math.max(0, comment.score - 1);
+
+async function saveUpvotes(entry: Entry, comment: Comment): Promise<void> {
+  const upvotes = upvotesOf(comment);
+  if (upvotes === entry.upvotes) return;
+  await store.updateEntry(entry.id, { upvotes });
+  console.log(`[VOTES] ${entry.id} has ${upvotes} upvote(s) in the megathread`);
+}
+
+/** There is no event for upvotes, so they are read when someone opens the showcase, at most every 15 seconds */
+export async function refreshUpvotes(round: Round): Promise<void> {
+  if (!round.threadId || (await store.getFlag('upvotes'))) return;
+  await store.setFlag('upvotes', '1', 0.25);
+  const comments = await reddit.getComments({ postId: round.threadId, depth: 1, limit: 500, sort: 'new' }).all();
+  const byId = new Map(comments.map((comment) => [comment.id, comment]));
+  for (const entry of await store.getEntries(round.id)) {
+    const comment = byId.get(entry.id);
+    if (comment && !isHidden(comment)) await saveUpvotes(entry, comment);
+  }
 }
 
 function askForMissing(missing: string[], usesTemplate: boolean, config: Settings): string {
@@ -331,6 +355,7 @@ async function addPost(post: Post, project: Submission, round: Round, config: Se
     summary: project.summary,
     body: project.body,
     addedAt: Date.now(),
+    upvotes: 0,
     comments: 0,
     rank: null,
     claim: null,
