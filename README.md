@@ -18,6 +18,50 @@ It's for communities that get more new projects than their feed can take, but do
 
 The settings also cover how many projects win, how many nominations they need, how many each person can give, minimum account age and karma, and post flairs.
 
+## What it looks like
+
+These pictures show made-up projects.
+
+### During the week
+
+**In the feed.** People can nominate right here. This community allows 10 nominations per person.
+
+![The megathread in the feed, with projects to nominate and one already nominated](https://raw.githubusercontent.com/finnkuhn/asimovs-awards/main/docs/screenshots/feed.jpg)
+
+**All projects,** in a random order that's different for everyone.
+
+![The list of all projects](https://raw.githubusercontent.com/finnkuhn/asimovs-awards/main/docs/screenshots/projects.jpg)
+
+**One project,** with the answers from the form.
+
+![A single project with its description, deployment and AI involvement](https://raw.githubusercontent.com/finnkuhn/asimovs-awards/main/docs/screenshots/project.jpg)
+
+**Adding a project.** The questions come from the settings.
+
+![The form for adding a project](https://raw.githubusercontent.com/finnkuhn/asimovs-awards/main/docs/screenshots/add-project.jpg)
+
+**A new week,** before the first project.
+
+![The megathread before the first project](https://raw.githubusercontent.com/finnkuhn/asimovs-awards/main/docs/screenshots/feed-empty.jpg)
+
+**Dark mode** follows the user's Reddit theme.
+
+![The list of all projects in dark mode](https://raw.githubusercontent.com/finnkuhn/asimovs-awards/main/docs/screenshots/projects-dark.jpg)
+
+### When the week is over
+
+**The winners in the feed.**
+
+![The winners in the feed](https://raw.githubusercontent.com/finnkuhn/asimovs-awards/main/docs/screenshots/feed-finished.jpg)
+
+**The full view, as a winner sees it.** Only winners get the box at the top.
+
+![The finished week as one of the winners sees it](https://raw.githubusercontent.com/finnkuhn/asimovs-awards/main/docs/screenshots/finished.jpg)
+
+**Creating the winner's post.** The text is filled in and can be edited.
+
+![The form winners use to create their post](https://raw.githubusercontent.com/finnkuhn/asimovs-awards/main/docs/screenshots/create-post.jpg)
+
 ## How it works
 
 **Projects** get in in two ways. A setting allows either or both.
