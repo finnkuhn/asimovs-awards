@@ -112,9 +112,11 @@ The app stores each project (name, link, text, author), who nominated what, and 
 
 To find out how old a project is, the app asks the site that hosts its code. It only sends the name of the repository that a post links to, nothing about the user.
 
-- `api.github.com`: the creation date of repositories on GitHub
-- `gitlab.com`: the creation date of projects on GitLab
-- `codeberg.org`: the creation date of repositories on Codeberg
+- `api.github.com`: the creation date of repositories on GitHub ([API documentation](https://docs.github.com/en/rest/repos/repos#get-a-repository))
+- `gitlab.com`: the creation date of projects on GitLab ([API documentation](https://docs.gitlab.com/api/projects/))
+- `codeberg.org`: the creation date of repositories on Codeberg ([API documentation](https://codeberg.org/api/swagger))
+
+The app only uses these sites' public APIs, with read-only requests and without logging in. GitLab and Codeberg serve theirs from the main domain (`gitlab.com/api/v4/` and `codeberg.org/api/v1/`), so there is no more specific domain to request.
 
 ## Terms and privacy
 
